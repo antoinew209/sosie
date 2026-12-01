@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sosie</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="theme-color" content="#2b2340">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root{
+    --bg:#f6f4f1; --card:#ffffff; --text:#1f1b2b; --muted:#6f6a78; --border:#e7e2dc;
+    --accent:#2b2340; --accent-light:#ece8f4; --gain:#1f7a4a; --gain-light:#e3f3ea;
+    --perte:#b4472d; --lu:#00a3e0; --lu-light:#e1f4fc; --warn:#8a6100; --warn-light:#fff4d6;
+  }
+  *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
+    padding-bottom:calc(64px + env(safe-area-inset-bottom,0px));}
+  header{position:sticky;top:0;background:var(--accent);color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;z-index:5;}
+  header h1{font-size:1.15rem;margin:0;font-weight:700;letter-spacing:.01em;}
+  header .sub{font-size:0.78rem;opacity:0.8;margin-top:2px;}
+  main{padding:12px 16px 24px;max-width:680px;margin:0 auto;}
+  .tab{display:none;} .tab.active{display:block;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px;}
+  h2{font-size:0.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 2px 8px;font-weight:600;}
+  textarea,input[type=text],select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);}
+  textarea{min-height:76px;resize:vertical;}
+  .row{display:flex;gap:8px;align-items:center;}
+  .row > *{min-width:0;}
+  button{font:inherit;cursor:pointer;}
+  button.primary{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px 16px;font-size:0.95rem;font-weight:600;width:100%;}
+  button.primary:disabled{opacity:.5;}
+  button.secondary{background:var(--accent-light);color:var(--accent);border:none;border-radius:10px;padding:10px 14px;font-size:0.88rem;font-weight:600;}
+  button.link{background:none;border:none;color:var(--accent);padding:0;font-size:0.85rem;text-decoration:underline;}
+  .muted{color:var(--muted);font-size:0.82rem;}
+  .small{font-size:0.78rem;}
+  .photo-chip{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:0.85rem;}
+  .photo-chip img{width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border);}
+  .steps{list-style:none;margin:0;padding:0;}
+  .steps li{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:0.9rem;color:var(--muted);}
+  .steps li .dot{width:18px;height:18px;border-radius:50%;border:2px solid var(--border);flex:none;}
+  .steps li.en-cours{color:var(--text);font-weight:600;}
+  .steps li.en-cours .dot{border-color:var(--accent);border-top-color:transparent;animation:tourne 0.8s linear infinite;}
+  .steps li.fait{color:var(--text);}
+  .steps li.fait .dot{background:var(--gain);border-color:var(--gain);}
+  @keyframes tourne{to{transform:rotate(360deg);}}
+  .erreur{background:#fdecea;color:#8c2b1a;border-radius:10px;padding:10px 12px;font-size:0.88rem;margin-bottom:12px;}
+  .source{display:flex;gap:12px;}
+  .source img,.res img.vignette{width:84px;height:104px;object-fit:cover;border-radius:10px;background:#eee;flex:none;}
+  .source .info{flex:1;min-width:0;}
+  .marque{font-size:0.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;}
+  .titre{font-size:0.95rem;font-weight:600;margin:2px 0 4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .prix{font-size:1.15rem;font-weight:700;}
+  .comp{font-size:0.8rem;color:var(--muted);margin-top:4px;}
+  .filtres{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin:4px 0 10px;-webkit-overflow-scrolling:touch;}
+  .filtres button{flex:none;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:999px;padding:7px 12px;font-size:0.84rem;}
+  .filtres button.on{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .res{display:flex;gap:12px;text-decoration:none;color:inherit;}
+  .res .info{flex:1;min-width:0;}
+  .ligne-prix{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+  .badge{font-size:0.74rem;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;}
+  .badge.gain{background:var(--gain-light);color:var(--gain);}
+  .badge.perte{background:#fbe9e4;color:var(--perte);}
+  .badge.lu{background:var(--lu-light);color:#00628a;}
+  .badge.warn{background:var(--warn-light);color:var(--warn);}
+  .notes-ligne{font-size:0.8rem;color:var(--muted);margin-top:4px;}
+  .jauge{display:inline-flex;gap:2px;vertical-align:middle;margin-left:4px;}
+  .jauge i{width:6px;height:6px;border-radius:2px;background:var(--border);}
+  .jauge i.p{background:var(--accent);}
+  .raison{font-size:0.84rem;margin-top:6px;line-height:1.35;}
+  .pied{display:flex;justify-content:space-between;gap:8px;font-size:0.76rem;color:var(--muted);margin-top:8px;}
+  .pied span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .conseil{background:var(--accent-light);border-radius:12px;padding:10px 12px;font-size:0.86rem;margin-bottom:12px;line-height:1.4;}
+  .vide{text-align:center;color:var(--muted);padding:24px 8px;font-size:0.9rem;}
+  .histo{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border);cursor:pointer;}
+  .histo:first-child{border-top:none;}
+  .histo img{width:44px;height:54px;object-fit:cover;border-radius:8px;background:#eee;flex:none;}
+  .histo .info{flex:1;min-width:0;}
+  .histo .t{font-size:0.9rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .x{border:none;background:none;color:var(--muted);font-size:1.1rem;padding:6px;}
+  nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:6;}
+  nav button{flex:1;border:none;background:none;padding:10px 0 8px;font-size:0.74rem;color:var(--muted);position:relative;}
+  nav button .ico{display:block;font-size:1.2rem;margin-bottom:2px;}
+  nav button.on{color:var(--accent);font-weight:700;}
+  nav .pastille{position:absolute;top:6px;left:calc(50% + 8px);width:9px;height:9px;border-radius:50%;background:var(--perte);}
+  .kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border);font-size:0.88rem;}
+  .kv:first-child{border-top:none;}
+  .kv b{font-weight:600;text-align:right;}
+  .nouv{padding:10px 0;border-top:1px solid var(--border);}
+  .nouv:first-child{border-top:none;}
+  .nouv .t{font-weight:600;font-size:0.9rem;}
+  .nouv p{margin:4px 0;font-size:0.84rem;line-height:1.35;}
+  .alerte{background:var(--warn-light);color:#5a4300;border-radius:10px;padding:9px 12px;font-size:0.86rem;margin-bottom:8px;}
+  .overlay{position:fixed;inset:0;background:var(--bg);z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;}
+  .overlay .card{max-width:420px;width:100%;}
+  .toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:#fff;
+    padding:9px 14px;border-radius:10px;font-size:0.86rem;z-index:30;max-width:90vw;}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sosie</h1>
+  <div class="sub">Le même style, moins cher — et si possible au Luxembourg</div>
+</header>
+
+<main>
+  <!-- ===================== Chercher ===================== -->
+  <section class="tab active" id="tab-chercher">
+    <div class="card">
+      <textarea id="entree" placeholder="Colle le lien de l'article (ex. un jean Subdued), ou décris-le : « jean droit brut taille haute, toile épaisse »"></textarea>
+      <div class="row" style="margin-top:8px;">
+        <button class="secondary" id="btn-photo" type="button">📷 Photo ou capture</button>
+        <input type="file" id="photo" accept="image/*" hidden>
+        <span class="muted small" style="flex:1;">facultatif</span>
+      </div>
+      <div class="photo-chip" id="photo-chip" hidden>
+        <img id="photo-apercu" alt="">
+        <span style="flex:1;">Photo jointe</span>
+        <button class="link" id="photo-retirer" type="button">Retirer</button>
+      </div>
+      <button class="primary" id="btn-chercher" style="margin-top:12px;">Trouver des sosies</button>
+    </div>
+
+    <div class="card" id="progression" hidden>
+      <ul class="steps">
+        <li data-e="0"><span class="dot"></span>Lecture de l'article</li>
+        <li data-e="1"><span class="dot"></span>Recherche (Google Lens, Shopping, web)</li>
+        <li data-e="2"><span class="dot"></span>Comparaison qualité, prix, magasins au Luxembourg</li>
+      </ul>
+      <div class="muted small" style="margin-top:6px;">Compte 30 secondes à 1 minute 30.</div>
+    </div>
+
+    <div class="erreur" id="erreur" hidden></div>
+    <div id="resultat"></div>
+  </section>
+
+  <!-- ===================== Historique ===================== -->
+  <section class="tab" id="tab-historique">
+    <h2>Mes recherches</h2>
+    <div class="card" id="historique"></div>
+  </section>
+
+  <!-- ===================== Réglages ===================== -->
+  <section class="tab" id="tab-reglages">
+    <h2>Veille technologique</h2>
+    <div class="card" id="veille"></div>
+
+    <h2>Recherche</h2>
+    <div class="card">
+      <label class="muted small" for="pays">Boutiques en ligne de quel pays (Google Shopping et Lens)</label>
+      <select id="pays" style="margin-top:6px;">
+        <option value="fr">France</option>
+        <option value="be">Belgique</option>
+        <option value="de">Allemagne</option>
+        <option value="nl">Pays-Bas</option>
+        <option value="it">Italie</option>
+      </select>
+      <div class="muted small" style="margin-top:6px;">Google Shopping n'existe pas pour le Luxembourg : on cherche dans un pays voisin qui livre ici. Les magasins au Luxembourg sont vérifiés à part.</div>
+    </div>
+
+    <h2>État</h2>
+    <div class="card" id="etat"></div>
+
+    <h2>Depuis le partage de l'iPhone</h2>
+    <div class="card muted small">
+      Raccourci iOS : « Recevoir les URL de la feuille de partage » puis « Ouvrir l'URL »
+      <code id="raccourci-url"></code> suivie de l'URL reçue. Le lien s'ouvre dans Sosie et la recherche démarre seule.
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-tab="chercher"><span class="ico">🔍</span>Chercher</button>
+  <button data-tab="historique"><span class="ico">🕘</span>Historique</button>
+  <button data-tab="reglages"><span class="ico">⚙️</span>Réglages<span class="pastille" id="pastille" hidden></span></button>
+</nav>
+
+<div class="overlay" id="overlay-cle" hidden>
+  <div class="card">
+    <p style="margin-top:0;font-weight:600;">Clé d'accès</p>
+    <p class="muted">Ouvrez le lien avec <code>#k=...</code>, ou collez la clé ci-dessous.</p>
+    <input type="text" id="cle-saisie" autocomplete="off">
+    <button class="primary" id="cle-ok" style="margin-top:10px;">Valider</button>
+  </div>
+</div>
+
+<script>
+var EXEC = 'https://script.google.com/macros/s/AKfycbyjXUAxr4QQlSnfFzsppL2rU_DzT8g4nwcwp9EN2h6nqlFmCZGF99qUWw1tL0AmCbU/exec'; // URL /exec du deploiement Apps Script
+
+// ---------------------------------------------------------------------------
+// Petits outils
+// ---------------------------------------------------------------------------
+function $(id) { return document.getElementById(id); }
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+  });
+}
+function urlSure(u) { return /^https?:\/\//i.test(String(u || '')) ? String(u) : ''; }
+function prixTxt(v, devise) {
+  if (!(v > 0)) return 'prix ?';
+  var d = devise || 'EUR';
+  try { return new Intl.NumberFormat('fr-FR', {style: 'currency', currency: d, maximumFractionDigits: v % 1 ? 2 : 0}).format(v); }
+  catch (e) { return v + ' ' + d; }
+}
+function hote(u) { var m = String(u || '').match(/^https?:\/\/([^\/?#]+)/i); return m ? m[1].replace(/^www\./, '') : ''; }
+function dateTxt(iso) {
+  if (!iso) return '';
+  var d = new Date(iso.length <= 10 ? iso + 'T12:00' : iso);
+  return d.toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'}) + (iso.length > 10 ? ' ' + iso.slice(11, 16) : '');
+}
+var toastT = null;
+function toast(m) {
+  var t = document.querySelector('.toast');
+  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+  t.textContent = m; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3200);
+}
+
+// ---------------------------------------------------------------------------
+// Clé d'accès (#k=..., sinon localStorage, sinon saisie)
+// ---------------------------------------------------------------------------
+(function () {
+  var m = location.hash.match(/k=([^&]+)/);
+  if (m) {
+    lsSet('so-key', decodeURIComponent(m[1]));
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+})();
+var KEY = lsGet('so-key');
+
+function appel(fn, args, delai) {
+  var req = fetch(EXEC, {
+    method: 'POST',
+    headers: {'Content-Type': 'text/plain;charset=utf-8'},
+    body: JSON.stringify({key: KEY, fn: fn, args: args || []})
+  }).then(function (r) { return r.json(); });
+  var minuteur = new Promise(function (_, non) { setTimeout(function () { non(new Error('le serveur ne répond pas')); }, delai || 30000); });
+  return Promise.race([req, minuteur]).then(function (r) {
+    if (r && r.error) {
+      if (/cle invalide/.test(r.error)) montrerCle();
+      throw new Error(r.error);
+    }
+    return r.result;
+  }, function (e) {
+    throw e instanceof TypeError ? new Error('pas de réseau') : e;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// État
+// ---------------------------------------------------------------------------
+var ETAT = null, PHOTO = null, REC = null, FILTRE = lsGet('so-filtre') || 'rapport', EN_COURS = false;
+try { ETAT = JSON.parse(lsGet('so-etat') || 'null'); } catch (e) {}
+
+function majEtat(e) {
+  if (!e) return;
+  ETAT = e;
+  lsSet('so-etat', JSON.stringify(e));
+  rendreHistorique(); rendreReglages();
+}
+function charger() { return appel('data').then(majEtat).catch(function () {}); }
+
+// ---------------------------------------------------------------------------
+// Onglets
+// ---------------------------------------------------------------------------
+function onglet(nom) {
+  document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.id === 'tab-' + nom); });
+  document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === nom); });
+  window.scrollTo(0, 0);
+  if (nom === 'reglages' && ETAT && ETAT.veille && !ETAT.veille.vue) {
+    appel('veilleVue').then(majEtat).catch(function () {});
+  }
+}
+document.querySelectorAll('nav button').forEach(function (b) { b.onclick = function () { onglet(b.dataset.tab); }; });
+
+// ---------------------------------------------------------------------------
+// Photo : réduite à 1024 px en JPEG avant envoi
+// ---------------------------------------------------------------------------
+$('btn-photo').onclick = function () { $('photo').click(); };
+$('photo').onchange = function () {
+  var f = this.files && this.files[0];
+  if (!f) return;
+  var img = new Image(), url = URL.createObjectURL(f);
+  img.onload = function () {
+    var max = 1024, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+    var c = document.createElement('canvas');
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    var data = c.toDataURL('image/jpeg', 0.85);
+    PHOTO = {data: data.split(',')[1], type: 'image/jpeg'};
+    $('photo-apercu').src = data;
+    $('photo-chip').hidden = false;
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = function () { toast('Photo illisible'); };
+  img.src = url;
+  this.value = '';
+};
+$('photo-retirer').onclick = function () { PHOTO = null; $('photo-chip').hidden = true; };
+
+// ---------------------------------------------------------------------------
+// Recherche : 3 appels successifs (chacun reste sous la limite de temps d'Apps Script)
+// ---------------------------------------------------------------------------
+function etape(n) {
+  document.querySelectorAll('.steps li').forEach(function (li) {
+    var e = Number(li.dataset.e);
+    li.className = e < n ? 'fait' : e === n ? 'en-cours' : '';
+  });
+}
+function lancer() {
+  if (EN_COURS) return;
+  var brut = $('entree').value.trim();
+  if (!brut && !PHOTO) { toast('Colle un lien, décris l\'article ou ajoute une photo'); return; }
+  var m = brut.match(/https?:\/\/\S+/);
+  var entree = {url: m ? m[0] : '', texte: m ? brut.replace(m[0], '').trim() : brut, photo: PHOTO};
+  EN_COURS = true; REC = null;
+  $('btn-chercher').disabled = true;
+  $('erreur').hidden = true;
+  $('resultat').innerHTML = '';
+  $('progression').hidden = false;
+  etape(0);
+  var produit;
+  appel('analyser', [entree], 120000).then(function (p) {
+    produit = p;
+    $('resultat').innerHTML = carteSource(p);
+    etape(1);
+    return appel('chercher', [p, PHOTO], 180000);
+  }).then(function (recolte) {
+    etape(2);
+    return appel('classer', [produit, recolte], 180000);
+  }).then(function (rec) {
+    etape(3);
+    REC = rec;
+    rendreResultat();
+    charger();
+  }).catch(function (e) {
+    $('erreur').textContent = 'Recherche interrompue : ' + e.message;
+    $('erreur').hidden = false;
+  }).then(function () {
+    EN_COURS = false;
+    $('btn-chercher').disabled = false;
+    $('progression').hidden = true;
+  });
+}
+$('btn-chercher').onclick = lancer;
+
+// ---------------------------------------------------------------------------
+// Affichage du résultat
+// ---------------------------------------------------------------------------
+function carteSource(p) {
+  var img = urlSure(p.image);
+  return '<h2>Article de départ</h2><div class="card"><div class="source">' +
+    (img ? '<img src="' + esc(img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+    '<div class="info"><div class="marque">' + esc(p.marque || 'Marque inconnue') + '</div>' +
+    '<div class="titre">' + esc(p.nom) + '</div>' +
+    '<div class="prix">' + prixTxt(p.prix, p.devise) + (p.prix && !p.prixVerifie ? ' <span class="badge warn">estimé</span>' : '') + '</div>' +
+    (p.composition ? '<div class="comp">' + esc(p.composition) + '</div>' : '') +
+    (p.qualite ? '<div class="comp">' + esc(p.qualite) + '</div>' : '') +
+    (urlSure(p.url) ? '<div style="margin-top:6px;"><a class="small" href="' + esc(p.url) + '" target="_blank" rel="noopener">Voir l\'article</a></div>' : '') +
+    '</div></div></div>';
+}
+
+// Rapport qualité/prix : note (60 % qualité, 40 % ressemblance) rapportée au prix relatif.
+function rapport(r, prixRef) {
+  if (!(r.prix > 0)) return -1;
+  var note = 0.6 * r.qualite + 0.4 * r.similarite;
+  return note / Math.sqrt(r.prix / (prixRef > 0 ? prixRef : r.prix));
+}
+var FILTRES = [
+  {k: 'rapport', t: 'Meilleur rapport qualité/prix'},
+  {k: 'moins', t: 'Moins cher'},
+  {k: 'lu', t: '🇱🇺 Au Luxembourg'},
+  {k: 'tout', t: 'Tout'}
+];
+function liste(rec, filtre) {
+  var p = rec.produit, ref = p.prix;
+  var l = rec.resultats.filter(function (r) { return r.garder; });
+  var proches = function (r) { return r.similarite >= 6; };
+  var pasPlusCher = function (r) { return !(ref > 0) || !(r.prix > 0) || r.prix <= ref * 1.05; };
+  if (filtre === 'rapport') {
+    l = l.filter(function (r) { return proches(r) && pasPlusCher(r) && r.prix > 0; })
+      .sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
+  } else if (filtre === 'moins') {
+    l = l.filter(function (r) { return proches(r) && r.prix > 0 && (!(ref > 0) || r.prix < ref); })
+      .sort(function (a, b) { return a.prix - b.prix; });
+  } else if (filtre === 'lu') {
+    l = l.filter(function (r) { return r.lu && r.lu.statut === 'oui' && r.similarite >= 5; })
+      .sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
+  } else {
+    l = l.slice().sort(function (a, b) { return b.similarite - a.similarite || a.prix - b.prix; });
+  }
+  return l;
+}
+function jauge(n) {
+  var s = '<span class="jauge">';
+  for (var i = 0; i < 5; i++) s += '<i class="' + (i < Math.round(n / 2) ? 'p' : '') + '"></i>';
+  return s + '</span>';
+}
+var ORIGINE = {lens: 'Google Lens', shopping: 'Google Shopping', ia: 'Recherche web'};
+function carteRes(r) {
+  var img = urlSure(r.image), url = urlSure(r.url);
+  var badges = '';
+  if (r.economiePct != null) {
+    badges += r.economiePct > 0 ? '<span class="badge gain">−' + r.economiePct + ' %</span>'
+      : r.economiePct < 0 ? '<span class="badge perte">+' + (-r.economiePct) + ' %</span>' : '';
+  }
+  if (r.prix > 0 && !r.prixVerifie) badges += '<span class="badge warn">prix à vérifier</span>';
+  if (r.note) badges += '<span class="badge warn">' + esc(r.note) + '</span>';
+  if (r.enStock === false) badges += '<span class="badge perte">épuisé ?</span>';
+  var lu = r.lu && r.lu.statut === 'oui'
+    ? '<div style="margin-top:6px;"><span class="badge lu">🇱🇺 Magasin' + (r.lu.lieux ? ' : ' + esc(r.lu.lieux) : ' au Luxembourg') + '</span></div>' : '';
+  return '<a class="card res" ' + (url ? 'href="' + esc(url) + '" target="_blank" rel="noopener"' : '') + '>' +
+    (img ? '<img class="vignette" src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+    '<div class="info">' +
+      '<div class="marque">' + esc(r.marque || r.marchand || hote(r.url)) + '</div>' +
+      '<div class="titre">' + esc(r.titre) + '</div>' +
+      '<div class="ligne-prix"><span class="prix">' + prixTxt(r.prix, r.devise) + '</span>' + badges + '</div>' +
+      '<div class="notes-ligne">Ressemblance' + jauge(r.similarite) + ' &nbsp; Qualité' + jauge(r.qualite) +
+        (r.qualiteConnue ? '' : ' <span class="small">(estimée)</span>') + '</div>' +
+      (r.composition ? '<div class="comp">' + esc(r.composition) + '</div>' : '') +
+      lu +
+      (r.raison ? '<div class="raison">' + esc(r.raison) + '</div>' : '') +
+      '<div class="pied"><span>' + esc(r.marchand || hote(r.url)) + '</span><span>' + (ORIGINE[r.origine] || '') + '</span></div>' +
+    '</div></a>';
+}
+function rendreResultat() {
+  var rec = REC;
+  if (!rec) return;
+  var html = carteSource(rec.produit);
+  if (rec.conseil) html += '<div class="conseil">💡 ' + esc(rec.conseil) + '</div>';
+  html += '<div class="filtres">' + FILTRES.map(function (f) {
+    var n = liste(rec, f.k).length;
+    return '<button data-f="' + f.k + '" class="' + (f.k === FILTRE ? 'on' : '') + '">' + f.t + ' (' + n + ')</button>';
+  }).join('') + '</div>';
+  var l = liste(rec, FILTRE);
+  html += l.length ? l.map(carteRes).join('')
+    : '<div class="card vide">' + (FILTRE === 'lu' ? 'Aucun article proche dans une enseigne présente au Luxembourg.' :
+      FILTRE === 'moins' ? 'Aucun article assez proche et moins cher.' : 'Rien d\'assez proche.') + '</div>';
+  var bas = [];
+  if (rec.sources && rec.sources.length) bas.push('Sources : ' + rec.sources.join(', '));
+  (rec.notes || []).forEach(function (n) { bas.push(n); });
+  if (bas.length) html += '<div class="muted small" style="margin-top:4px;">' + bas.map(esc).join('<br>') + '</div>';
+  $('resultat').innerHTML = html;
+  document.querySelectorAll('.filtres button').forEach(function (b) {
+    b.onclick = function () { FILTRE = b.dataset.f; lsSet('so-filtre', FILTRE); rendreResultat(); };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Historique
+// ---------------------------------------------------------------------------
+function rendreHistorique() {
+  var h = ETAT && ETAT.historique || [];
+  $('historique').innerHTML = h.length ? h.map(function (x) {
+    var img = urlSure(x.image);
+    return '<div class="histo" data-id="' + esc(x.id) + '">' +
+      (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '<img alt="">') +
+      '<div class="info"><div class="t">' + esc((x.marque ? x.marque + ' · ' : '') + x.nom) + '</div>' +
+      '<div class="muted small">' + dateTxt(x.date) + ' · ' + prixTxt(x.prix, x.devise) + ' · ' + x.nb + ' sosie' + (x.nb > 1 ? 's' : '') +
+      (x.moinsCher ? ' dès ' + prixTxt(x.moinsCher, x.devise) : '') + '</div></div>' +
+      '<button class="x" data-suppr="' + esc(x.id) + '" aria-label="Supprimer">✕</button></div>';
+  }).join('') : '<div class="vide">Aucune recherche pour l\'instant.</div>';
+  document.querySelectorAll('.histo').forEach(function (el) {
+    el.onclick = function (ev) {
+      var s = ev.target.closest('[data-suppr]');
+      if (s) {
+        ev.stopPropagation();
+        if (!confirm('Supprimer cette recherche ?')) return;
+        appel('supprimer', [s.dataset.suppr]).then(majEtat).catch(function (e) { toast(e.message); });
+        return;
+      }
+      toast('Chargement…');
+      appel('recherche', [el.dataset.id]).then(function (rec) {
+        REC = rec; $('erreur').hidden = true; onglet('chercher'); rendreResultat();
+      }).catch(function (e) { toast(e.message); });
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Réglages, état, veille
+// ---------------------------------------------------------------------------
+function rendreReglages() {
+  var e = ETAT;
+  if (!e) return;
+  $('pays').value = e.reglages && e.reglages.pays || 'fr';
+  var c = e.config || {};
+  $('etat').innerHTML = [
+    ['IA Gemini', c.gemini ? 'clé présente' : 'clé absente'],
+    ['Recherche web', c.modeleRecherche || '?'],
+    ['Google Lens + Shopping', c.serpapi ? (c.serpReste >= 0 ? c.serpReste + ' requêtes restantes ce mois' : 'clé présente') : 'inactif (pas de clé SerpApi)'],
+    ['Recherches aujourd\'hui', String(c.recherchesJour || 0)]
+  ].map(function (kv) { return '<div class="kv"><span>' + kv[0] + '</span><b>' + esc(kv[1]) + '</b></div>'; }).join('');
+
+  var v = e.veille;
+  $('pastille').hidden = !(v && !v.vue);
+  var h = '';
+  if (!v) h = '<div class="muted">Pas encore de veille. Elle tourne seule le 1er de chaque mois.</div>';
+  else {
+    h += '<div class="muted small" style="margin-bottom:8px;">Dernière veille : ' + dateTxt(v.date) + ' (automatique le 1er du mois)</div>';
+    (v.alertes || []).forEach(function (a) { h += '<div class="alerte">' + esc(a) + '</div>'; });
+    var n = v.nouveautes || [];
+    h += n.length ? n.map(function (x) {
+      var l = urlSure(x.lien);
+      return '<div class="nouv"><div class="t">' + esc(x.titre) + ' <span class="badge ' + (x.interet === 'fort' ? 'gain' : x.interet === 'faible' ? 'warn' : 'lu') + '">' + esc(x.interet) + '</span></div>' +
+        '<p>' + esc(x.resume) + '</p>' +
+        '<div class="muted small">' + esc(x.date || '') + (l ? ' · <a href="' + esc(l) + '" target="_blank" rel="noopener">source</a>' : '') + '</div></div>';
+    }).join('') : '<div class="muted">Rien de neuf depuis la veille précédente.</div>';
+    if (v.sondes && v.sondes.length) {
+      h += '<details style="margin-top:10px;"><summary class="muted small">Tests des services</summary>' + v.sondes.map(function (s) {
+        return '<div class="kv"><span>' + esc(s.quoi) + '</span><b>' + (s.ok ? '✓' : '✗ ' + esc(s.code)) + (s.detail ? ' · ' + esc(s.detail) : '') + '</b></div>';
+      }).join('') + '</details>';
+    }
+  }
+  h += '<button class="secondary" id="btn-veille" style="margin-top:12px;width:100%;">Lancer la veille maintenant</button>';
+  $('veille').innerHTML = h;
+  $('btn-veille').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = 'Veille en cours…';
+    appel('veille', [], 240000).then(majEtat).catch(function (err) { toast(err.message); b.disabled = false; b.textContent = 'Lancer la veille maintenant'; });
+  };
+}
+$('pays').onchange = function () {
+  appel('reglages', [{pays: this.value}]).then(majEtat).then(function () { toast('Enregistré'); }).catch(function (e) { toast(e.message); });
+};
+$('raccourci-url').textContent = location.origin + location.pathname + '?u=';
+
+// ---------------------------------------------------------------------------
+// Démarrage
+// ---------------------------------------------------------------------------
+function montrerCle() { $('overlay-cle').hidden = false; }
+$('cle-ok').onclick = function () {
+  var v = $('cle-saisie').value.trim();
+  if (!v) return;
+  KEY = v; lsSet('so-key', v);
+  $('overlay-cle').hidden = true;
+  charger();
+};
+rendreHistorique(); rendreReglages();
+if (!KEY) montrerCle();
+else charger();
+
+// Lien reçu du partage iOS (?u=...) : on le met dans le champ et on lance.
+(function () {
+  var u = new URLSearchParams(location.search).get('u');
+  if (!u) return;
+  history.replaceState(null, '', location.pathname);
+  $('entree').value = u;
+  if (KEY) lancer();
+})();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
+}
+</script>
+</body>
+</html>

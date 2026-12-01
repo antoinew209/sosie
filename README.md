@@ -1,0 +1,95 @@
+# Sosie
+
+PWA qui, à partir d'un vêtement (lien de la fiche, photo/capture ou description), trouve des
+articles **similaires moins chers ou de meilleur rapport qualité/prix**, et signale les enseignes
+qui ont un **magasin physique au Luxembourg**.
+
+Même modèle technique que `coach-nutrition` : page unique `index.html` (sans build), PWA
+installable (`sw.js` + manifest), backend Google Apps Script appelé en JSON
+(`{key, fn, args}` → `{result}` ou `{error}`), clé d'accès transmise une fois via `#k=`.
+Données dans Drive `Sosie/db.json` (historique des recherches, cache des magasins au Luxembourg,
+dernière veille).
+
+## Comment ça cherche
+
+Une recherche = 3 appels successifs (chacun reste loin de la limite de temps d'Apps Script) :
+
+1. **`analyser`** — lit la fiche produit (données structurées schema.org / Open Graph + texte de la
+   page). Si le site refuse les robots, Gemini lit la page lui-même (outil `url_context`, gratuit).
+   Gemini 3 Flash (gratuit) en tire : type, coupe, couleur, composition, détails, ce qui fait la
+   qualité, et une requête Google Shopping sans la marque. Prix, marque et image viennent de la page
+   quand elle les donne (jamais inventés par l'IA).
+2. **`chercher`** — trois sources :
+   - **Google Lens** (SerpApi) sur l'image de l'article ou ta photo → articles visuellement proches ;
+   - **Google Shopping** (SerpApi), plafonné au prix de départ ;
+   - **Recherche Google par Gemini 2.5 Flash-Lite** (gratuite) → articles d'autres marques, en
+     privilégiant les enseignes présentes au Luxembourg.
+   Les pages des articles proposés sont ouvertes : lien mort → écarté, prix et composition relus
+   sur la page quand elle se laisse lire (sinon « prix à vérifier »).
+3. **`classer`** — Gemini note chaque article (ressemblance /10, qualité /10, composition connue ou
+   non), écarte les autres types d'articles, puis vérifie par une recherche Google quelles
+   enseignes ont un magasin au Luxembourg (mis en cache 6 mois si oui).
+
+Filtres dans l'app : **meilleur rapport qualité/prix** (60 % qualité + 40 % ressemblance, rapporté
+au prix), **moins cher**, **au Luxembourg**, **tout**.
+
+### Pourquoi ces moteurs (01/12/2026)
+
+- La recherche Google de Gemini **n'est pas dans l'offre gratuite pour Gemini 3** (réponse de Google
+  du 07/08/2026, page tarifs : « Not available »). Elle l'est encore pour Gemini 2.5 Flash-Lite.
+- SerpApi gratuit : 250 requêtes/mois, sans carte bancaire. Une recherche en consomme 2
+  (Lens + Shopping), soit ~120 recherches/mois. Les résultats en cache (même requête dans l'heure)
+  sont gratuits. Sans clé SerpApi, l'app marche avec Gemini seul.
+- Google Shopping n'existe pas pour le Luxembourg : on cherche dans un pays voisin qui livre ici
+  (France par défaut, réglable).
+
+## Veille technologique
+
+Fonction `veilleMensuelle`, déclenchée le 1er de chaque mois à 9 h (et bouton dans Réglages) :
+
+- teste si un modèle **Gemini 3** accepte désormais la recherche Google gratuitement → si oui, l'app
+  **bascule seule** dessus (propriété `RECHERCHE_G3`) et le signale ;
+- vérifie que les modèles Gemini 2.x utilisés existent encore (alerte sinon) ;
+- relève le quota SerpApi restant ;
+- cherche les nouveautés du mois : offre gratuite de l'API Gemini, API gratuites de recherche
+  visuelle de produits ou de comparaison de prix, offre gratuite de SerpApi.
+
+Le résultat s'affiche dans Réglages ; une pastille sur l'onglet signale une veille non lue.
+
+## Déploiement
+
+1. **Apps Script** : sur [script.google.com](https://script.google.com), nouveau projet, coller
+   [`apps-script/Code.gs`](apps-script/Code.gs).
+2. *Paramètres du projet → Propriétés du script* :
+   - `API_KEY` : une valeur secrète générée aléatoirement (la clé de `#k=`, jamais dans ce dépôt) ;
+   - `GEMINI_API_KEY` : clé [Google AI Studio](https://aistudio.google.com/apikey) (la même que
+     Coach Nutrition convient) ;
+   - `SERPAPI_KEY` : clé du compte gratuit [SerpApi](https://serpapi.com/users/sign_up) (facultative).
+3. Choisir la fonction **`installer`** en haut de l'éditeur → **Exécuter** → accepter les
+   autorisations (Drive, requêtes externes, déclencheurs). Elle crée la veille mensuelle et lance
+   une première veille. `testCles` vérifie les clés sans les afficher.
+4. *Déployer → Nouveau déploiement → Application Web* : exécuter en tant que *Moi*, accès
+   *Tout le monde*. Copier l'URL `/exec` dans `EXEC` de [`index.html`](index.html).
+5. Pousser sur GitHub et activer **GitHub Pages** (branche `main`, racine).
+6. Ouvrir `https://<compte>.github.io/sosie/#k=VOTRE_CLE` une fois sur chaque appareil, puis
+   « Ajouter à l'écran d'accueil ».
+
+Mise à jour du script : coller le nouveau `Code.gs`, puis *Déployer → Gérer les déploiements →
+crayon → Nouvelle version* (l'URL `/exec` ne change pas).
+
+### Depuis la feuille de partage de l'iPhone
+
+Raccourci iOS : *Recevoir les URL de la feuille de partage* → *Ouvrir l'URL*
+`https://<compte>.github.io/sosie/?u=` + l'URL reçue. Sosie s'ouvre et lance la recherche.
+
+## Développement
+
+- `node tools/banc.js` : banc de test du backend (stubs Apps Script, réponses Gemini/SerpApi
+  simulées, aucun appel réseau). À relancer à chaque modification de `Code.gs`.
+- `node tools/apercu.js` : aperçu de la page sur http://localhost:8765/ avec des données fictives.
+- `node tools/icones.js` : régénère les icônes.
+
+Non testé en réel à la création (01/12/2026) : les appels Gemini et SerpApi n'ont tourné que sur
+réponses simulées. Points à surveiller au premier essai : forme exacte des réponses de l'API
+Interactions avec `google_search` sur Gemini 2.5, et lecture par Google Lens d'une photo partagée
+depuis Drive (`drive.google.com/uc?export=view`).
