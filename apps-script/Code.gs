@@ -33,7 +33,7 @@ var SERP_PAR_RECHERCHE = 2;            // Lens + Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var CANDIDATS_MAX = 36;                // envoyes au classement
 var VERIF_MAX = 24;                    // pages candidates ouvertes pour verifier lien et prix
-var LU_CACHE_JOURS = {oui: 180, non: 120, inconnu: 14};
+var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
 
 // Gemini 3.x : gratuits, sans recherche Google. Le plus rapide d'abord, les autres en secours.
@@ -470,6 +470,11 @@ function classer_(produit, recolte) {
     });
     luNote = magasinsLu_(res, ordre) || '';
   } catch (err) { luNote = 'Magasins au Luxembourg non verifies : ' + err.message; }
+  try { livraisonsLu_(res); }
+  catch (err) {
+    res.forEach(function (c) { c.livraison = {statut: livreLuUrl_(c.url) ? 'oui' : 'inconnu'}; });
+    luNote = (luNote ? luNote + ' ' : '') + 'Livraison au Luxembourg non verifiee : ' + err.message;
+  }
 
   var rec = {
     id: Utilities.getUuid().slice(0, 8),
@@ -505,7 +510,7 @@ function magasinsLu_(res, ordre) {
   (ordre || res).forEach(function (c) {
     if (!c.garder) return;
     var nom = String(enseigne_(c) || '').trim(), k = norm_(nom);
-    if (!k || vus[k] || frais(cache[k])) return;
+    if (!k || vus[k] || frais(entreeLu_(cache, nom))) return;
     vus[k] = true;
     aChercher.push(nom);
   });
@@ -528,27 +533,111 @@ function magasinsLu_(res, ordre) {
   }
   if (nouveau) avecDb_(function (d) { d.lu = cache; });
   res.forEach(function (c) {
-    var a = cache[norm_(c.marque)], b = cache[norm_(c.marchand)];
+    var a = entreeLu_(cache, c.marque), b = entreeLu_(cache, c.marchand);
     var e = (a && a.statut === 'oui') ? a : (b && b.statut === 'oui') ? b : a || b;
     c.lu = e ? {statut: e.statut, lieux: e.lieux} : {statut: 'inconnu', lieux: ''};
   });
   return note;
 }
-// Google Maps : un lieu dont le nom contient l'enseigne et dont l'adresse est au Luxembourg.
+// Enseigne deja connue, y compris ses variantes : « Zara Woman », « Levi's Red » -> « zara », « levi s ».
+function entreeLu_(cache, nom) {
+  var k = norm_(nom);
+  if (!k) return null;
+  if (cache[k]) return cache[k];
+  var meilleure = "";
+  Object.keys(cache).forEach(function (c) {
+    if (c.length >= 3 && c.length > meilleure.length && k.indexOf(c + " ") === 0 && cache[c].statut === "oui") meilleure = c;
+  });
+  return meilleure ? cache[meilleure] : null;
+}
+// Google Maps : un lieu dont le nom contient l'enseigne et qui est au Luxembourg. Les adresses
+// luxembourgeoises ne disent pas toujours « Luxembourg » (« Route d'Arlon, 8050 Bertrange ») : on se
+// fie d'abord aux coordonnees GPS (cadre du Grand-Duche), puis a l'adresse.
+var LU_CADRE = {latMin: 49.44, latMax: 50.19, lngMin: 5.73, lngMax: 6.54};
+function auLuxembourg_(p) {
+  var adr = String(p.address || '');
+  if (/france|belgi|deutschland|germany|allemagne|nederland/i.test(adr)) return false;
+  var g = p.gps_coordinates || {};
+  var lat = Number(g.latitude), lng = Number(g.longitude);
+  if (!isNaN(lat) && !isNaN(lng) && (lat || lng)) {
+    return lat >= LU_CADRE.latMin && lat <= LU_CADRE.latMax && lng >= LU_CADRE.lngMin && lng <= LU_CADRE.lngMax;
+  }
+  return /luxembourg|luxemburg|letzebuerg|\bL-\d{4}\b/i.test(adr);
+}
 function luParMaps_(cle, nom, t) {
   var o = serpApi_(cle, {engine: 'google_maps', type: 'search', q: nom + ' Luxembourg', ll: LU_LL, hl: 'fr'});
   var places = (o.local_results || []).concat(o.place_results ? [o.place_results] : []);
   var k = ' ' + norm_(nom) + ' ', lieux = [];
   places.forEach(function (p) {
-    var titre = ' ' + norm_(p.title) + ' ', adr = String(p.address || '');
-    if (titre.indexOf(k) < 0) return;
-    if (!/luxembourg|luxemburg|letzebuerg/i.test(adr) || /france|belgi|deutschland|germany|allemagne/i.test(adr)) return;
+    var titre = ' ' + norm_(p.title) + ' ';
+    if (titre.indexOf(k) < 0 || !auLuxembourg_(p)) return;
     if (/permanently closed|definitivement ferme|définitivement ferm/i.test(JSON.stringify(p))) return;
-    var m = adr.match(/\b\d{4}\s+([^,]+)/), lieu = m ? m[1].replace(/\s*(Luxembourg|Luxemburg)\s*$/i, '').trim() : '';
-    lieu = lieu || 'Luxembourg';
+    var adr = String(p.address || '');
+    var m = adr.match(/\b(?:L-)?\d{4}\s+([^,]+)/), lieu = m ? m[1].replace(/\s*(Luxembourg|Luxemburg)\s*$/i, '').trim() : '';
+    if (!lieu) lieu = adr.split(',').slice(-1)[0].trim().replace(/^(Luxembourg|Luxemburg)$/i, '') || 'Luxembourg';
     if (lieux.indexOf(lieu) < 0) lieux.push(lieu);
   });
   return {statut: lieux.length ? 'oui' : 'non', lieux: lieux.slice(0, 3).join(', '), t: t};
+}
+
+// Livraison au Luxembourg (choix du user 01/12 : une boutique en ligne qui livre au Luxembourg compte
+// comme « Luxembourg »). Sur : site luxembourgeois (.lu, /lu/, /fr-lu/...). Sinon : avis de Gemini sur
+// le marchand, affiche « a confirmer », garde 3 mois ; dans le doute Gemini repond « inconnu ».
+var LIVRAISON_CACHE_JOURS = {probable: 90, non: 90, inconnu: 14};
+var SCHEMA_LIVRAISON = {
+  type: 'object',
+  properties: {marchands: {type: 'array', items: {
+    type: 'object',
+    properties: {n: {type: 'integer'}, livre: {type: 'string', enum: ['oui', 'non', 'inconnu']}},
+    required: ['n', 'livre']
+  }}},
+  required: ['marchands']
+};
+function livreLuUrl_(u) {
+  u = String(u || '');
+  return /^https?:\/\/[^\/?#]+\.lu(?=[\/?#:]|$)/i.test(u) ||
+    /\/(lu|lu-fr|fr-lu|fr_lu|lu_fr|lu-en|en-lu|en_lu|lu-de|de-lu|de_lu)(?=[\/?#]|$)/i.test(u) ||
+    /[?&](country|pays|shipto|ship_to|countrycode)=lu(?=&|$)/i.test(u);
+}
+function cleMarchand_(c) {
+  var h = hote_(c.url);
+  return !h || /(^|\.)google\./.test(h) ? norm_(c.marchand) : h;
+}
+function livraisonsLu_(res) {
+  var db = loadDb(), cache = db.livraison || {}, maint = Date.now();
+  var frais = function (e) { return e && maint - e.t < (LIVRAISON_CACHE_JOURS[e.statut] || 14) * 86400000; };
+  var demandes = [], vus = {};
+  res.forEach(function (c) {
+    if (!c.garder || livreLuUrl_(c.url)) return;
+    var k = cleMarchand_(c);
+    if (!k || vus[k] || frais(cache[k])) return;
+    vus[k] = true;
+    var h = hote_(c.url);
+    demandes.push({k: k, nom: (c.marchand || '') + (h && !/(^|\.)google\./.test(h) ? ' (' + h + ')' : '')});
+  });
+  demandes = demandes.slice(0, 30);
+  if (demandes.length) {
+    var r = appelIA_({modeles: GEMINI_MODELES, schema: SCHEMA_LIVRAISON, max: 3000,
+      systeme: 'Tu connais les boutiques en ligne europeennes et les pays ou elles livrent.',
+      texte: 'Pour chaque boutique ci-dessous, la boutique en ligne livre-t-elle au Grand-Duche de Luxembourg (le ' +
+        'Luxembourg fait partie des pays de livraison proposes sur son site) ? Reponds « oui » seulement si tu en es sur, ' +
+        '« non » si elle ne livre pas au Luxembourg, « inconnu » dans le doute ou si tu ne connais pas la boutique.\n' +
+        demandes.map(function (d, i) { return i + '. ' + d.nom; }).join('\n')});
+    var vu = {};
+    ((r.json || {}).marchands || []).forEach(function (m) {
+      var d = demandes[m.n];
+      if (!d) return;
+      cache[d.k] = {statut: m.livre === 'oui' ? 'probable' : m.livre === 'non' ? 'non' : 'inconnu', t: maint};
+      vu[d.k] = true;
+    });
+    demandes.forEach(function (d) { if (!vu[d.k]) cache[d.k] = {statut: 'inconnu', t: maint}; });
+    avecDb_(function (d) { d.livraison = cache; });
+  }
+  res.forEach(function (c) {
+    if (livreLuUrl_(c.url)) { c.livraison = {statut: 'oui'}; return; }
+    var e = cache[cleMarchand_(c)];
+    c.livraison = {statut: e ? e.statut : 'inconnu'};
+  });
 }
 // Le jour ou Gemini a la recherche Google gratuite : une seule requete pour toutes les enseignes.
 function luParGemini_(noms, cache, maint) {
@@ -945,7 +1034,7 @@ function compteJour_(incremente) {
 // Base : Drive Sosie/db.json
 // ---------------------------------------------------------------------------
 var DB_FILE_ = null;
-function defaultDb() { return {recherches: [], lu: {}, veille: null, reglages: {pays: 'fr'}}; }
+function defaultDb() { return {recherches: [], lu: {}, livraison: {}, veille: null, reglages: {pays: 'fr'}}; }
 function dossier_() {
   var it = DriveApp.getFoldersByName(DB_FOLDER_NAME);
   return it.hasNext() ? it.next() : DriveApp.createFolder(DB_FOLDER_NAME);

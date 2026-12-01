@@ -127,7 +127,7 @@
     <div class="card" id="progression" hidden>
       <ul class="steps">
         <li data-e="0"><span class="dot"></span>Lecture de l'article</li>
-        <li data-e="1"><span class="dot"></span>Recherche (Google Lens, Shopping, web)</li>
+        <li data-e="1"><span class="dot"></span>Recherche (Google Lens et Shopping)</li>
         <li data-e="2"><span class="dot"></span>Comparaison qualité, prix, magasins au Luxembourg</li>
       </ul>
       <div class="muted small" style="margin-top:6px;">Compte 30 secondes à 1 minute 30.</div>
@@ -375,7 +375,7 @@ function rapport(r, prixRef) {
 var FILTRES = [
   {k: 'rapport', t: 'Meilleur rapport qualité/prix'},
   {k: 'moins', t: 'Moins cher'},
-  {k: 'lu', t: '🇱🇺 Au Luxembourg'},
+  {k: 'lu', t: '🇱🇺 Luxembourg'},
   {k: 'tout', t: 'Tout'}
 ];
 function liste(rec, filtre) {
@@ -390,12 +390,18 @@ function liste(rec, filtre) {
     l = l.filter(function (r) { return proches(r) && r.prix > 0 && (!(ref > 0) || r.prix < ref); })
       .sort(function (a, b) { return a.prix - b.prix; });
   } else if (filtre === 'lu') {
-    l = l.filter(function (r) { return r.lu && r.lu.statut === 'oui' && r.similarite >= 5; })
-      .sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
+    l = l.filter(function (r) { return luNiveau(r) > 0 && r.similarite >= 5; })
+      .sort(function (a, b) { return luNiveau(b) - luNiveau(a) || rapport(b, ref) - rapport(a, ref); });
   } else {
     l = l.slice().sort(function (a, b) { return b.similarite - a.similarite || a.prix - b.prix; });
   }
   return l;
+}
+// Luxembourg (choix du 01/12) : magasin sur place (3), livraison sûre (2), livraison probable (1).
+function luNiveau(r) {
+  if (r.lu && r.lu.statut === 'oui') return 3;
+  var l = r.livraison && r.livraison.statut;
+  return l === 'oui' ? 2 : l === 'probable' ? 1 : 0;
 }
 function jauge(n) {
   var s = '<span class="jauge">';
@@ -413,8 +419,11 @@ function carteRes(r) {
   if (r.prix > 0 && !r.prixVerifie) badges += '<span class="badge warn">prix à vérifier</span>';
   if (r.note) badges += '<span class="badge warn">' + esc(r.note) + '</span>';
   if (r.enStock === false) badges += '<span class="badge perte">épuisé ?</span>';
-  var lu = r.lu && r.lu.statut === 'oui'
-    ? '<div style="margin-top:6px;"><span class="badge lu">🇱🇺 Magasin' + (r.lu.lieux ? ' : ' + esc(r.lu.lieux) : ' au Luxembourg') + '</span></div>' : '';
+  var niv = luNiveau(r);
+  var lu = niv === 3 ? '<span class="badge lu">🇱🇺 Magasin' + (r.lu.lieux ? ' : ' + esc(r.lu.lieux) : ' au Luxembourg') + '</span>'
+    : niv === 2 ? '<span class="badge lu">📦 Livre au Luxembourg</span>'
+    : niv === 1 ? '<span class="badge lu">📦 Livre au Luxembourg (à confirmer)</span>' : '';
+  if (lu) lu = '<div style="margin-top:6px;">' + lu + '</div>';
   return '<a class="card res" ' + (url ? 'href="' + esc(url) + '" target="_blank" rel="noopener"' : '') + '>' +
     (img ? '<img class="vignette" src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
     '<div class="info">' +
@@ -440,7 +449,7 @@ function rendreResultat() {
   }).join('') + '</div>';
   var l = liste(rec, FILTRE);
   html += l.length ? l.map(carteRes).join('')
-    : '<div class="card vide">' + (FILTRE === 'lu' ? 'Aucun article proche dans une enseigne présente au Luxembourg.' :
+    : '<div class="card vide">' + (FILTRE === 'lu' ? 'Aucun article proche avec un magasin au Luxembourg ou une livraison au Luxembourg.' :
       FILTRE === 'moins' ? 'Aucun article assez proche et moins cher.' : 'Rien d\'assez proche.') + '</div>';
   var bas = [];
   if (rec.sources && rec.sources.length) bas.push('Sources : ' + rec.sources.join(', '));
@@ -493,7 +502,7 @@ function rendreReglages() {
   var c = e.config || {};
   $('etat').innerHTML = [
     ['IA Gemini', c.gemini ? 'clé présente' : 'clé absente'],
-    ['Recherche web', c.modeleRecherche || '?'],
+    ['Recherche Google par Gemini', c.modeleRecherche || 'pas gratuite pour l\'instant (veille)'],
     ['Google Lens + Shopping', c.serpapi ? (c.serpReste >= 0 ? c.serpReste + ' requêtes restantes ce mois' : 'clé présente') : 'inactif (pas de clé SerpApi)'],
     ['Recherches aujourd\'hui', String(c.recherchesJour || 0)]
   ].map(function (kv) { return '<div class="kv"><span>' + kv[0] + '</span><b>' + esc(kv[1]) + '</b></div>'; }).join('');

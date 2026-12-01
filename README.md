@@ -19,27 +19,36 @@ Une recherche = 3 appels successifs (chacun reste loin de la limite de temps d'A
    Gemini 3 Flash (gratuit) en tire : type, coupe, couleur, composition, détails, ce qui fait la
    qualité, et une requête Google Shopping sans la marque. Prix, marque et image viennent de la page
    quand elle les donne (jamais inventés par l'IA).
-2. **`chercher`** — trois sources :
+2. **`chercher`** — sources :
    - **Google Lens** (SerpApi) sur l'image de l'article ou ta photo → articles visuellement proches ;
    - **Google Shopping** (SerpApi), plafonné au prix de départ ;
-   - **Recherche Google par Gemini 2.5 Flash-Lite** (gratuite) → articles d'autres marques, en
-     privilégiant les enseignes présentes au Luxembourg.
-   Les pages des articles proposés sont ouvertes : lien mort → écarté, prix et composition relus
-   sur la page quand elle se laisse lire (sinon « prix à vérifier »).
+   - **Recherche Google par Gemini** : seulement le jour où la veille la trouve gratuite (voir plus bas).
+   Les pages des articles sans prix sûr sont ouvertes : lien mort → écarté, prix et composition
+   relus sur la page quand elle se laisse lire (sinon « prix à vérifier »).
 3. **`classer`** — Gemini note chaque article (ressemblance /10, qualité /10, composition connue ou
-   non), écarte les autres types d'articles, puis vérifie par une recherche Google quelles
-   enseignes ont un magasin au Luxembourg (mis en cache 6 mois si oui).
+   non) et écarte les autres types d'articles. Puis **Google Maps** (SerpApi) dit quelles enseignes
+   ont un magasin au Luxembourg : une requête par enseigne inconnue, 3 au plus par recherche (les
+   mieux placées), résultat gardé 1 an si magasin trouvé, 6 mois sinon, variantes reconnues
+   (« Zara Woman » réutilise « Zara »). Les grandes enseignes reviennent souvent : le coût baisse
+   au fil des recherches. Un lieu compte s'il est dans le cadre GPS du Grand-Duché (les adresses
+   luxembourgeoises ne disent pas toujours « Luxembourg »).
+   **Livraison au Luxembourg** (compte aussi comme « Luxembourg », choix du 01/12) : sûre si le lien
+   est un site luxembourgeois (`.lu`, `/lu/`, `/fr-lu/`, `fr_lu`...) ; sinon Gemini donne son avis sur
+   le marchand (« à confirmer » dans l'app, « inconnu » dans le doute), gardé 3 mois.
 
 Filtres dans l'app : **meilleur rapport qualité/prix** (60 % qualité + 40 % ressemblance, rapporté
 au prix), **moins cher**, **au Luxembourg**, **tout**.
 
 ### Pourquoi ces moteurs (01/12/2026)
 
-- La recherche Google de Gemini **n'est pas dans l'offre gratuite pour Gemini 3** (réponse de Google
-  du 07/08/2026, page tarifs : « Not available »). Elle l'est encore pour Gemini 2.5 Flash-Lite.
+- La recherche Google de Gemini **n'est pas gratuite** sur notre clé (testé le 01/12/2026) :
+  Gemini 3 → 429 « quota 0 » (Google l'a confirmé le 07/08/2026), Gemini 2.5 / 2.0 → 404 « no
+  longer available to new users ». La lecture de page (`url_context`) et le classement, eux,
+  restent gratuits.
 - SerpApi gratuit : 250 requêtes/mois, sans carte bancaire. Une recherche en consomme 2
-  (Lens + Shopping), soit ~120 recherches/mois. Les résultats en cache (même requête dans l'heure)
-  sont gratuits. Sans clé SerpApi, l'app marche avec Gemini seul.
+  (Lens + Shopping) + 0 à 3 (Google Maps pour les enseignes pas encore connues), soit 50 à 120
+  recherches/mois. Les résultats en cache (même requête dans l'heure) sont gratuits. La veille en
+  consomme 2 par mois.
 - Google Shopping n'existe pas pour le Luxembourg : on cherche dans un pays voisin qui livre ici
   (France par défaut, réglable).
 
@@ -49,10 +58,11 @@ Fonction `veilleMensuelle`, déclenchée le 1er de chaque mois à 9 h (et bouton
 
 - teste si un modèle **Gemini 3** accepte désormais la recherche Google gratuitement → si oui, l'app
   **bascule seule** dessus (propriété `RECHERCHE_G3`) et le signale ;
-- vérifie que les modèles Gemini 2.x utilisés existent encore (alerte sinon) ;
+- vérifie que les modèles Gemini utilisés répondent encore (alerte sinon) ;
 - relève le quota SerpApi restant ;
-- cherche les nouveautés du mois : offre gratuite de l'API Gemini, API gratuites de recherche
-  visuelle de produits ou de comparaison de prix, offre gratuite de SerpApi.
+- cherche les nouveautés du mois (2 recherches Google via SerpApi, résumées par Gemini) : offre
+  gratuite de l'API Gemini, API gratuites de recherche visuelle de produits ou de comparaison de
+  prix, offre gratuite de SerpApi.
 
 Le résultat s'affiche dans Réglages ; une pastille sur l'onglet signale une veille non lue.
 
@@ -90,6 +100,6 @@ Raccourci iOS : *Recevoir les URL de la feuille de partage* → *Ouvrir l'URL*
 - `node tools/icones.js` : régénère les icônes.
 
 Non testé en réel à la création (01/12/2026) : les appels Gemini et SerpApi n'ont tourné que sur
-réponses simulées. Points à surveiller au premier essai : forme exacte des réponses de l'API
-Interactions avec `google_search` sur Gemini 2.5, et lecture par Google Lens d'une photo partagée
-depuis Drive (`drive.google.com/uc?export=view`).
+réponses simulées. Points à surveiller au premier essai : la lecture de page par Gemini
+(`url_context`) quand le site refuse les robots, Google Maps (forme des adresses luxembourgeoises),
+et la lecture par Google Lens d'une photo partagée depuis Drive (`drive.google.com/uc?export=view`).

@@ -84,6 +84,10 @@ function routeurBase(sur) {
       if (outils === "google_search") return gem("Resultats :\n```json\n" + JSON.stringify({articles: [
         {marque: "Zara", nom: "Jean straight", prix: 39.95, devise: "EUR", url: "https://www.zara.com/lu/jean-straight.html", composition: "", pourquoi: "meme coupe"},
         {marque: "Fantome", nom: "Jean invente", prix: 20, devise: "EUR", url: "https://www.fantome.example/jean", composition: "", pourquoi: "?"}]}) + "\n```");
+      if (p.response_format && /livre-t-elle au Grand-Duche/.test(t)) {
+        const lignes = t.split("\n").filter(l => /^\d+\. /.test(l));
+        return gem(JSON.stringify({marchands: lignes.map(l => ({n: Number(l.split(".")[0]), livre: /mango/i.test(l) ? "oui" : /asos/i.test(l) ? "inconnu" : "non"}))}));
+      }
       if (p.response_format && /Candidats/.test(t)) {
         const n = (t.match(/^\d+\. /gm) || []).length;
         const res = [];
@@ -97,9 +101,10 @@ function routeurBase(sur) {
     if (url.indexOf("engine=google_maps") >= 0) {
       const q = decodeURIComponent(url.match(/[?&]q=([^&]*)/)[1]);
       if (/^Zara /.test(q)) return [200, {local_results: [
-        {title: "ZARA", address: "1 Rue Henri Schnadt, 2530 Gasperich Luxembourg"},
-        {title: "Zara", address: "Rue de la Gare, 8011 Strassen, Luxembourg"},
-        {title: "Zara", address: "Centre commercial, 57100 Thionville, France"},
+        {title: "ZARA", address: "1 Rue Henri Schnadt, 2530 Gasperich Luxembourg", gps_coordinates: {latitude: 49.578, longitude: 6.118}},
+        {title: "Zara", address: "Route d'Arlon, 8050 Bertrange", gps_coordinates: {latitude: 49.611, longitude: 6.054}},
+        {title: "Zara", address: "Centre commercial, 57100 Thionville", gps_coordinates: {latitude: 49.357, longitude: 6.168}},
+        {title: "Zara Kids", address: "Rue de la Gare, 8011 Strassen, Luxembourg"},
         {title: "Zara Ancien", address: "Grand-Rue, 1660 Luxembourg", hours: "Permanently closed"}]}];
       return [200, {local_results: [{title: "Bershka", address: "2530 Gasperich Luxembourg"}]}];
     }
@@ -164,9 +169,26 @@ test("analyser : rien a analyser -> erreur claire", () => {
 });
 
 let PRODUIT, RECOLTE;
-test("chercher : Lens + Shopping + Gemini, dedoublonnage, liens morts ecartes, prix verifies", () => {
+const G3 = "gemini-3.8-flash";
+function mondeG3(routeur) { const w = monde(routeur || routeurBase({g3: G3})); w.props.RECHERCHE_G3 = G3; return w; }
+
+test("chercher : sans recherche Gemini -> Lens + Shopping seulement, aucun appel Gemini", () => {
   const {ctx, appels} = monde(routeurBase());
   PRODUIT = ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr/jean-lexi"}]}).result;
+  const avant = appels.length;
+  const r = ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]});
+  assert.ok(!r.error, r.error);
+  assert.strictEqual(r.result.candidats.map(x => x.origine).join(), "lens,shopping");
+  assert.ok(!appels.slice(avant).some(a => a.payload && a.payload.model), "aucun appel Gemini");
+  assert.strictEqual(r.result.notes.length, 0, JSON.stringify(r.result.notes));
+  const shop = appels.find(a => /google_shopping/.test(a.url)).url;
+  assert.ok(/max_price=95/.test(shop) && /gl=fr/.test(shop), shop);
+  const lens = appels.find(a => /google_lens/.test(a.url)).url;
+  assert.ok(/url=https%3A%2F%2Fcdn.subdued.com/.test(lens));
+});
+
+test("chercher : avec recherche Gemini (veille) -> + articles web, liens morts ecartes, prix verifies", () => {
+  const {ctx} = mondeG3();
   const r = ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]});
   assert.ok(!r.error, r.error);
   RECOLTE = r.result;
@@ -178,12 +200,7 @@ test("chercher : Lens + Shopping + Gemini, dedoublonnage, liens morts ecartes, p
   assert.ok(/98% coton/.test(zara.composition), zara.composition);
   assert.ok(!c.find(x => /fantome/.test(x.url)), "lien 404 de l'IA ecarte");
   assert.ok(RECOLTE.notes.some(n => /1 article/.test(n)));
-  const asos = c.find(x => /asos/.test(x.url));
-  assert.strictEqual(asos.lienVerifie, false, "403 garde mais non verifie");
-  const shop = appels.find(a => /google_shopping/.test(a.url)).url;
-  assert.ok(/max_price=95/.test(shop) && /gl=fr/.test(shop), shop);
-  const lens = appels.find(a => /google_lens/.test(a.url)).url;
-  assert.ok(/url=https%3A%2F%2Fcdn.subdued.com/.test(lens));
+  assert.strictEqual(c.find(x => /asos/.test(x.url)).lienVerifie, false, "403 garde mais non verifie");
 });
 
 test("chercher : photo sans image de page -> fichier Drive public puis corbeille", () => {
@@ -196,61 +213,120 @@ test("chercher : photo sans image de page -> fichier Drive public puis corbeille
   assert.ok(appels.some(a => /google_lens/.test(a.url) && /drive.google.com/.test(decodeURIComponent(a.url))));
 });
 
-test("chercher : sans cle SerpApi -> Gemini seul, note", () => {
+test("chercher : ni SerpApi ni recherche Gemini -> erreur qui dit pourquoi", () => {
   const w = monde(routeurBase());
   delete w.props.SERPAPI_KEY;
-  const r = w.ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]}).result;
-  assert.ok(r.candidats.every(x => x.origine === "ia"));
-  assert.ok(r.notes.some(n => /SerpApi/.test(n)));
+  const e = w.ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]}).error;
+  assert.ok(/aucun article/.test(e) && /SerpApi/.test(e), e);
 });
 
 test("chercher : quota SerpApi epuise -> aucune requete Lens/Shopping", () => {
-  const w = monde((url, p) => url.indexOf("serpapi.com/account") >= 0 ? [200, {total_searches_left: 1}] : routeurBase()(url, p));
+  const base = routeurBase({g3: G3});
+  const w = mondeG3((url, p) => url.indexOf("serpapi.com/account") >= 0 ? [200, {total_searches_left: 1}] : base(url, p));
   const r = w.ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]}).result;
   assert.ok(!w.appels.some(a => /engine=/.test(a.url)));
   assert.ok(r.notes.some(n => /epuise/.test(n)));
 });
 
 test("chercher : adresse introuvable dans le lot -> verification une par une", () => {
-  const base = routeurBase();
-  const w = monde((url, p) => url.indexOf("fantome") >= 0 ? "DNS" : base(url, p));
+  const base = routeurBase({g3: G3});
+  const w = mondeG3((url, p) => url.indexOf("fantome") >= 0 ? "DNS" : base(url, p));
   const r = w.ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]});
   assert.ok(!r.error, r.error);
   assert.ok(!r.result.candidats.find(x => /fantome/.test(x.url)));
 });
 
-test("classer : notes, economies, magasins LU, enregistrement, cache LU", () => {
+test("classer : notes, economies, magasins LU par Google Maps, enregistrement, cache", () => {
   const w = monde(routeurBase());
   const rec = w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]}).result;
   assert.strictEqual(rec.resultats.length, RECOLTE.candidats.length);
   const zara = rec.resultats.find(x => /zara/.test(x.url));
   assert.strictEqual(zara.economiePct, Math.round(100 * (89.9 - 35.95) / 89.9));
-  assert.strictEqual(rec.resultats[0].lu.statut, "oui", "Zara (marque du 1er) au Luxembourg");
-  assert.ok(/Cloche/.test(rec.resultats[0].lu.lieux));
+  const z = rec.resultats[0];
+  assert.strictEqual(z.lu.statut, "oui", "Zara (marque du 1er) au Luxembourg");
+  assert.strictEqual(z.lu.lieux, "Gasperich, Bertrange, Strassen", "Thionville (GPS hors LU) et magasin ferme exclus : " + z.lu.lieux);
+  assert.strictEqual(rec.resultats[1].lu.statut, "non", "Asos : aucun lieu a son nom");
   assert.strictEqual(rec.resultats[2].garder, false);
   assert.strictEqual(rec.conseil, "Regarder le grammage.");
+  const maps = () => w.appels.filter(a => /google_maps/.test(a.url)).length;
+  assert.strictEqual(maps(), 2);
+  assert.ok(w.appels.some(a => /google_maps/.test(a.url) && /ll=%4049.6116/.test(a.url)));
   const etat = w.ctx.handle({key: "k", fn: "data"}).result;
   assert.strictEqual(etat.historique.length, 1);
   assert.strictEqual(etat.historique[0].nom, "Jean droit Lexi");
-  const n1 = w.appels.filter(a => a.payload && /magasin physique/.test(JSON.stringify(a.payload))).length;
   w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]});
-  const n2 = w.appels.filter(a => a.payload && /magasin physique/.test(JSON.stringify(a.payload))).length;
-  assert.strictEqual(n1, 1);
-  assert.ok(n2 - n1 <= 1, "seules les enseignes inconnues sont recherchees a nouveau");
+  assert.strictEqual(maps(), 2, "enseignes deja connues : pas de nouvelle requete Maps");
   const r = w.ctx.handle({key: "k", fn: "recherche", args: [rec.id]}).result;
   assert.strictEqual(r.id, rec.id);
   const e2 = w.ctx.handle({key: "k", fn: "supprimer", args: [rec.id]}).result;
   assert.strictEqual(e2.historique.length, 1);
 });
 
-test("veille : Gemini 3 sans recherche gratuite -> reste sur 2.5, nouveautes gardees", () => {
+test("classer : livraison au Luxembourg (URL sure, sinon avis Gemini en cache)", () => {
+  const w = monde(routeurBase());
+  const rec = w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]}).result;
+  const par = f => rec.resultats.find(f).livraison.statut;
+  assert.strictEqual(par(x => /zara\.com\/lu\//.test(x.url)), "oui", "site /lu/");
+  assert.strictEqual(par(x => x.marchand === "Mango"), "probable", "avis Gemini");
+  assert.strictEqual(par(x => /asos/.test(x.url)), "inconnu");
+  const n = () => w.appels.filter(a => a.payload && /livre-t-elle au Grand-Duche/.test(JSON.stringify(a.payload))).length;
+  assert.strictEqual(n(), 1);
+  w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]});
+  assert.strictEqual(n(), 1, "marchands deja connus : pas de nouvel appel");
+});
+
+test("classer : enseigne connue et ses variantes -> aucune requete Maps", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => p.response_format && /Candidats/.test(t) && /Zara Woman/.test(t)
+    ? gem(JSON.stringify({resultats: [{i: 0, marque: "Zara Woman", garder: true, similarite: 8, qualite: 5, qualiteConnue: false, raison: ""}], conseil: ""}))
+    : null}));
+  w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]});
+  const n0 = w.appels.filter(a => /google_maps/.test(a.url)).length;
+  assert.ok(n0 > 0);
+  const variante = {titre: "Jean Zara Woman", marque: "Zara Woman", url: "https://www.zara.com/fr/p2.html", prix: 30, devise: "EUR", origine: "lens"};
+  const rec = w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, {candidats: [variante]}]}).result;
+  assert.strictEqual(w.appels.filter(a => /google_maps/.test(a.url)).length, n0, "pas de nouvelle requete");
+  assert.strictEqual(rec.resultats[0].lu.statut, "oui");
+});
+
+test("livreLuUrl_ : sites luxembourgeois reconnus", () => {
+  const {ctx} = monde(routeurBase());
+  ["https://www.zara.com/lu/fr/jean-p1.html", "https://www2.hm.com/fr_lu/productpage.1.html", "https://shop.mango.com/lu-fr/jean",
+    "https://www.boutique.lu/p/1", "https://shop.example.com/p?country=LU"].forEach(u => assert.ok(ctx.livreLuUrl_(u), u));
+  ["https://www.asos.com/fr/jean/1", "https://www.example.com/lunettes", "https://lu.example.com/p", "https://www.example.lux.com/"]
+    .forEach(u => assert.ok(!ctx.livreLuUrl_(u), u));
+});
+
+test("classer : plus d'enseignes inconnues que LU_MAPS_MAX -> plafond + note", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => {
+    if (!(p.response_format && /Candidats/.test(t))) return null;
+    const n = (t.match(/^\d+\. /gm) || []).length, res = [];
+    for (let i = 0; i < n; i++) res.push({i, marque: "Marque" + i, garder: true, similarite: 7, qualite: 6, qualiteConnue: false, raison: ""});
+    return gem(JSON.stringify({resultats: res, conseil: ""}));
+  }}));
+  const cands = [0, 1, 2, 3, 4].map(i => ({titre: "Jean " + i, url: "https://x" + i + ".com/p", prix: 40, devise: "EUR", origine: "shopping"}));
+  const rec = w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, {candidats: cands}]}).result;
+  assert.strictEqual(w.appels.filter(a => /google_maps/.test(a.url)).length, 3);
+  assert.ok(rec.notes.some(n => /2 enseigne/.test(n)), JSON.stringify(rec.notes));
+});
+
+test("classer : avec recherche Gemini (veille) -> une seule requete pour les magasins LU", () => {
+  const w = mondeG3();
+  const rec = w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]}).result;
+  assert.strictEqual(w.appels.filter(a => /google_maps/.test(a.url)).length, 0);
+  assert.strictEqual(w.appels.filter(a => a.payload && /magasin physique/.test(JSON.stringify(a.payload))).length, 1);
+  assert.ok(/Cloche/.test(rec.resultats[0].lu.lieux));
+});
+
+test("veille : pas de recherche Gemini gratuite -> nouveautes via SerpApi Google, resumees", () => {
   const w = monde(routeurBase());
   const e = w.ctx.handle({key: "k", fn: "veille"}).result;
   assert.ok(!w.props.RECHERCHE_G3);
-  assert.strictEqual(e.config.modeleRecherche, "gemini-2.5-flash-lite");
+  assert.strictEqual(e.config.modeleRecherche, undefined);
   assert.strictEqual(e.veille.nouveautes.length, 1);
+  assert.strictEqual(w.appels.filter(a => /engine=google&/.test(a.url)).length, 2);
+  assert.ok(w.appels.some(a => /engine=google&/.test(a.url) && /tbs=qdr%3Am/.test(a.url)));
   assert.strictEqual(e.veille.vue, false);
-  assert.deepStrictEqual(e.veille.alertes, []);
+  assert.strictEqual(e.veille.alertes.length, 0, JSON.stringify(e.veille.alertes));
   assert.ok(e.veille.sondes.some(s => s.quoi === "SerpApi" && s.ok));
   const e2 = w.ctx.handle({key: "k", fn: "veilleVue"}).result;
   assert.strictEqual(e2.veille.vue, true);
@@ -262,12 +338,13 @@ test("veille : Gemini 3 obtient la recherche gratuite -> bascule et alerte", () 
   assert.strictEqual(w.props.RECHERCHE_G3, "gemini-3.8-flash");
   assert.strictEqual(e.config.modeleRecherche, "gemini-3.8-flash");
   assert.ok(e.veille.alertes.some(a => /maintenant la recherche/.test(a)));
+  assert.strictEqual(w.appels.filter(a => /engine=google&/.test(a.url)).length, 0, "plus besoin de SerpApi pour la veille");
 });
 
-test("veille : modeles 2.x retires -> alerte panne", () => {
-  const w = monde(routeurBase({gemini: (p, outils) => outils === "google_search" && /^gemini-2/.test(p.model) ? [404, {error: {message: "not found"}}] : null}));
+test("veille : plus aucun modele Gemini ne repond -> alerte", () => {
+  const w = monde(routeurBase({gemini: () => [404, {error: {message: "not found"}}]}));
   const e = w.ctx.handle({key: "k", fn: "veille"}).result;
-  assert.ok(e.veille.alertes.some(a => /en panne/.test(a)));
+  assert.ok(e.veille.alertes.some(a => /Aucun modele Gemini/.test(a)), JSON.stringify(e.veille.alertes));
 });
 
 test("limite de recherches par jour", () => {
