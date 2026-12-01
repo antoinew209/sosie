@@ -20,7 +20,7 @@ const REC = {id: "demo1", date: "2026-12-01T21:00", produit: PRODUIT, conseil: "
     R({titre: "Jean straight brut", marque: "Asos Design", marchand: "ASOS", prix: 32, url: "https://www.asos.com/", origine: "lens", prixVerifie: false, livraison: {statut: "probable"}, similarite: 6, qualite: 4, qualiteConnue: false, raison: "Ressemblant de loin ; marque d'entree de gamme.", economie: 57.9, economiePct: 64}),
     R({titre: "Pantalon cargo", marque: "H&M", marchand: "H&M", prix: 24.99, url: "https://www2.hm.com/", origine: "shopping", garder: false, similarite: 2, qualite: 4, raison: "Autre type de pantalon."})
   ]};
-const ETAT = {historique: [{id: "demo1", date: REC.date, nom: PRODUIT.nom, marque: "Subdued", prix: 89.9, devise: "EUR", image: PRODUIT.image, nb: 5, moinsCher: 32}],
+const ETAT = {historique: [{id: "demo1", date: REC.date, url: PRODUIT.url, nom: PRODUIT.nom, marque: "Subdued", prix: 89.9, devise: "EUR", image: PRODUIT.image, nb: 5, moinsCher: 32}],
   reglages: {pays: "fr"},
   veille: {date: "2026-12-01T09:00", vue: false, alertes: [],
     nouveautes: [{titre: "Nouveau modele Gemini Flash", resume: "Exemple de nouveaute : modele plus rapide dans l'offre gratuite. A tester pour la lecture des fiches.", lien: "https://ai.google.dev/", date: "2026-11-20", interet: "moyen"}],
@@ -30,9 +30,11 @@ const ETAT = {historique: [{id: "demo1", date: REC.date, nom: PRODUIT.nom, marqu
 const mock = `function appel(fn, args) {
   var D = ${JSON.stringify({REC, ETAT, PRODUIT})};
   var r = {data: D.ETAT, veilleVue: Object.assign({}, D.ETAT, {veille: Object.assign({}, D.ETAT.veille, {vue: true})}),
-    analyser: D.PRODUIT, chercher: {candidats: [], notes: [], sources: []}, classer: D.REC, recherche: D.REC,
+    analyser: Object.assign({chrono: {page: 1200, ia: 2600}}, D.PRODUIT), trouver: Object.assign({}, D.REC, {aVerifier: 2, chrono: {lensShopping: 5400, classement: 4100, magasins: 2300, drive: 900}}), verifier: Object.assign({}, D.REC, {verifie: true, chrono: {lensShopping: 5400, classement: 4100, magasins: 2300, drive: 900, prix: 6200}}), chercher: {candidats: [], notes: [], sources: []}, classer: D.REC, recherche: D.REC,
+    testerSources: ["Version du serveur : demo", "SerpApi, requetes restantes ce mois : 180", "Google Shopping « pull femme » : 40 article(s) lus", "Detail : {}", "Gemini gemini-3.5-flash-lite : HTTP 200"],
     reglages: D.ETAT, supprimer: D.ETAT, veille: D.ETAT}[fn];
-  var d = {analyser: 900, chercher: 1200, classer: 900}[fn] || 150;
+  if (fn === "trouver" && /vide/.test(JSON.stringify(args))) r = {id: "", vide: true, date: "2026-12-02T10:00", produit: D.PRODUIT, resultats: [], conseil: "", sources: ["Google Shopping (0)", "Google Shopping elargi (0)"], notes: ["Google Lens non lance : pas d'image de l'article (le site bloque la lecture de sa page). Ajoute une capture du vetement seul pour l'activer.", "Requete Shopping utilisee : « pull alpaga marron glace col rond »."], aVerifier: 0, chrono: {lensShopping: 3100, drive: 800}};
+  var d = {analyser: 900, trouver: 1500, verifier: 1500}[fn] || 150;
   return new Promise(function (ok) { setTimeout(function () { ok(JSON.parse(JSON.stringify(r))); }, d); });
 }
 function appelReel(fn, args, delai) {`;

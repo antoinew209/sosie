@@ -24,6 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
+var VERSION = '2026-12-02 diag';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -31,8 +32,10 @@ var HISTORIQUE_MAX = 40;
 var RECHERCHES_MAX_JOUR = 25;          // garde-fou : quotas gratuits Gemini et SerpApi
 var SERP_PAR_RECHERCHE = 2;            // Lens + Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
-var CANDIDATS_MAX = 36;                // envoyes au classement
-var VERIF_MAX = 24;                    // pages candidates ouvertes pour verifier lien et prix
+var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
+var ASSOUPLIR_MAX = 3;                 // paliers au plus (1 credit SerpApi chacun)
+var CANDIDATS_MAX = 28;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
+var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
 
@@ -73,11 +76,34 @@ function handle(body) {
   }
 }
 
+// Chronometre par etape (ms), renvoye a l'app pour savoir ce qui est lent.
+var CHRONO_ = {};
+var DIAG_ = [];   // ce que chaque appel SerpApi a renvoye (pour le bouton « Copier le diagnostic »)
+// Chaque etape est aussi ecrite dans le journal Apps Script (menu Executions) : si une recherche
+// n'aboutit pas, la derniere ligne dit ou elle s'est arretee.
+function chrono_(nom, t0) {
+  var ms = Date.now() - t0;
+  CHRONO_[nom] = (CHRONO_[nom] || 0) + ms;
+  console.log("[sosie] " + nom + " : " + ms + " ms");
+}
+
 var FUNCTIONS = {
   data: function () { return etat_(); },
   analyser: function (entree) { return analyser_(entree || {}); },
   chercher: function (produit, photo) { return chercher_(produit || {}, photo || null); },
   classer: function (produit, recolte) { return classer_(produit || {}, recolte || {}); },
+  // recolte + classement en un seul appel (une seule lecture et une seule ecriture Drive)
+  trouver: function (produit, photo) {
+    CHRONO_ = {};
+    DIAG_ = [];
+    produit = produit || {};
+    delete produit.chrono;
+    var t = Date.now(), db = loadDb();
+    chrono_('drive', t);
+    return classer_(produit, chercher_(produit, photo || null, db), db);
+  },
+  // verification des prix sur les pages marchandes, lancee par l'app APRES l'affichage des resultats
+  verifier: function (id) { return verifierRecherche_(id); },
   recherche: function (id) {
     var r = loadDb().recherches.filter(function (x) { return x.id === id; })[0];
     if (!r) throw new Error('recherche introuvable');
@@ -95,8 +121,30 @@ var FUNCTIONS = {
     return etat_();
   },
   veille: function () { veille_(); return etat_(); },
+  testerSources: function () { return testerSources_(); },
   veilleVue: function () { avecDb_(function (db) { if (db.veille) db.veille.vue = true; }); return etat_(); }
 };
+
+// Bouton « Tester les sources » : un vrai appel Google Shopping (1 credit) et Gemini, resultat brut.
+function testerSources_() {
+  DIAG_ = [];
+  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('SERPAPI_KEY'), g = sp.getProperty('GEMINI_API_KEY');
+  var l = ['Version du serveur : ' + VERSION];
+  if (!cle) l.push('SerpApi : pas de cle SERPAPI_KEY dans les proprietes du script');
+  else {
+    l.push('SerpApi, requetes restantes ce mois : ' + majQuotaSerp_(cle));
+    var r = serpLot_(cle, [{engine: 'google_shopping', q: 'pull femme', gl: 'fr', hl: 'fr', google_domain: 'google.fr'}])[0];
+    consommeSerp_(1);
+    l.push('Google Shopping « pull femme » : ' + (r.erreur ? 'ERREUR ' + r.erreur : lireShopping_(r.o).length + ' article(s) lus'));
+    l.push('Detail : ' + JSON.stringify(DIAG_[0] || {}));
+  }
+  if (!g) l.push('Gemini : pas de cle GEMINI_API_KEY');
+  else {
+    var q = requeteGemini_(g, GEMINI_MODELES[0], {entree: 'Dis bonjour.', max: 100});
+    l.push('Gemini ' + GEMINI_MODELES[0] + ' : HTTP ' + q.code + (q.msg ? ' (' + q.msg + ')' : ''));
+  }
+  return l;
+}
 
 function etat_() {
   var db = loadDb(), sp = PropertiesService.getScriptProperties();
@@ -104,7 +152,7 @@ function etat_() {
     historique: db.recherches.map(function (r) {
       var best = (r.resultats || []).filter(function (x) { return x.garder && x.prix > 0; })
         .sort(function (a, b) { return a.prix - b.prix; })[0];
-      return {id: r.id, date: r.date, nom: r.produit.nom, marque: r.produit.marque, prix: r.produit.prix,
+      return {id: r.id, date: r.date, url: r.produit.url || '', nom: r.produit.nom, marque: r.produit.marque, prix: r.produit.prix,
         devise: r.produit.devise, image: r.produit.image, nb: (r.resultats || []).filter(function (x) { return x.garder; }).length,
         moinsCher: best ? best.prix : 0};
     }),
@@ -115,7 +163,8 @@ function etat_() {
       serpapi: !!sp.getProperty('SERPAPI_KEY'),
       serpReste: Number(sp.getProperty('SERP_RESTE') || -1),
       modeleRecherche: modelesRecherche_()[0],
-      recherchesJour: compteJour_(false)
+      recherchesJour: compteJour_(false),
+      version: VERSION
     }
   };
 }
@@ -147,6 +196,7 @@ var SYS_ANALYSE = 'Tu es un acheteur mode expert. On te donne un vetement ou acc
   'si l\'information n\'est pas donnee. Reponds en francais.';
 
 function analyser_(e) {
+  CHRONO_ = {};
   var texte = String(e.texte || '').trim().slice(0, 800);
   var url = urlPropre_(e.url) || urlPropre_((texte.match(/https?:\/\/\S+/) || [''])[0]);
   if (url && !e.url) texte = texte.replace(/https?:\/\/\S+/, '').trim();
@@ -156,7 +206,8 @@ function analyser_(e) {
 
   var infos = {}, lu = false;
   if (url) {
-    var page = lirePage_(url);
+    var tp = Date.now(), page = lirePage_(url);
+    chrono_('page', tp);
     if (page.ok) { infos = infosPage_(page.html); lu = infos.texte.length > 200 || !!infos.nom; }
   }
   var consigne = [];
@@ -167,13 +218,13 @@ function analyser_(e) {
   if (texte) consigne.push('Precisions de l\'utilisateur : ' + texte);
   if (photo) consigne.push('Une photo de l\'article est jointe.');
 
-  var r, p;
+  var r, p, ti = Date.now();
   if (url && !lu) {
     // page fermee aux robots : Gemini la lit avec son outil de lecture d'URL (gratuit)
     try {
       r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_ANALYSE, image: photo, outils: [{type: 'url_context'}],
         texte: consigne.join('\n\n') + '\n\nLis la page du lien puis reponds UNIQUEMENT avec un objet JSON de la forme ' +
-          JSON.stringify(exempleSchema_(SCHEMA_PRODUIT)) + '.'});
+          JSON.stringify(Object.assign(exempleSchema_(SCHEMA_PRODUIT), {image: 'URL complete de la photo principale du produit si la page la donne, sinon vide'})) + '.'});
       p = jsonLibre_(r.texte);
     } catch (err) { p = null; }
     if (!p && !texte && !photo) throw new Error('le site refuse la lecture de sa page : ajoute une capture d\'ecran ou une description');
@@ -182,9 +233,16 @@ function analyser_(e) {
     r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_ANALYSE, image: photo, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
     p = r.json;
   }
-  return produitPropre_(p, infos, url);
+  chrono_('ia', ti);
+  var o = produitPropre_(p, infos, url);
+  o.chrono = CHRONO_;
+  return o;
 }
 
+function imageIa_(u) {
+  u = urlPropre_(u);
+  return u && !/\s/.test(u) && !/\.(html?|php)(\?|$)/i.test(u) ? u : '';
+}
 function produitPropre_(p, infos, url) {
   p = p || {};
   var s = function (v, n) { return String(v == null ? '' : v).trim().slice(0, n || 200); };
@@ -201,8 +259,9 @@ function produitPropre_(p, infos, url) {
     prixVerifie: Number(infos.prix) > 0,
     details: (Array.isArray(p.details) ? p.details : []).map(function (d) { return s(d, 120); }).filter(String).slice(0, 6),
     qualite: s(p.qualite, 240),
-    requete: s(p.requete, 80) || s(p.categorie + ' ' + p.couleur, 80),
-    image: infos.image || '',
+    // requete de secours si Gemini n'en donne pas (page lue par url_context) : type + couleur, sinon le nom
+    requete: s(p.requete, 80) || s([p.categorie, p.couleur].filter(Boolean).join(' '), 80) || s(infos.nom || p.nom, 80),
+    image: infos.image || imageIa_(p.image),
     url: url || ''
   };
   if (o.marque && o.requete.toLowerCase().indexOf(o.marque.toLowerCase()) >= 0) {
@@ -214,30 +273,52 @@ function produitPropre_(p, infos, url) {
 // ---------------------------------------------------------------------------
 // 2. Recolte des candidats : Google Lens, Google Shopping, recherche Gemini
 // ---------------------------------------------------------------------------
-function chercher_(produit, photo) {
-  var db = loadDb(), pays = db.reglages.pays || 'fr';
+function chercher_(produit, photo, db) {
+  db = db || loadDb();
+  var pays = db.reglages.pays || 'fr';
   var notes = [], sources = [], cands = [];
   photo = photoPropre_(photo);
 
   var serp = serpDispo_();
+  DIAG_.push({quotaSerpApi: serp.cle ? serp.reste : 'pas de cle', image: produit.image ? 'oui' : 'non', requete: produit.requete || ''});
   if (!serp.cle) notes.push('Google Lens et Shopping inactifs (pas de cle SerpApi).');
   else if (serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE) notes.push('Quota SerpApi du mois epuise : recherche Gemini seule.');
   else {
     var imgUrl = produit.image, fichier = null;
     try {
-      if (!imgUrl && photo) { fichier = photoPublique_(photo); imgUrl = fichier.url; }
-      if (imgUrl) {
-        try { var l = lens_(serp.cle, imgUrl, pays); cands = cands.concat(l); sources.push('Google Lens (' + l.length + ')'); }
-        catch (err) { notes.push('Google Lens : ' + err.message); }
+      if (!imgUrl && photo) { var tf = Date.now(); fichier = photoPublique_(photo); imgUrl = fichier.url; chrono_("photoDrive", tf); }
+      if (!imgUrl) notes.push('Google Lens non lance : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vetement seul pour l\'activer.');
+      // Lens et Shopping partent en meme temps
+      var lots = [];
+      if (imgUrl) lots.push({nom: 'Google Lens', params: paramsLens_(imgUrl, pays), lire: lireLens_});
+      if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
+      var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
+      chrono_('lensShopping', ts);
+      var servis = lots.length, shoppingOk = false;
+      repsSerp.forEach(function (r, i) {
+        if (r.erreur) { notes.push(lots[i].nom + ' : ' + r.erreur); return; }
+        var l = lots[i].lire(r.o);
+        cands = cands.concat(l);
+        sources.push(lots[i].nom + ' (' + l.length + ')');
+        if (lots[i].nom === 'Google Shopping') shoppingOk = true;
+      });
+      // Assouplissement (choix du user 02/12) : criteres stricts d'abord ; s'ils donnent moins de
+      // SEUIL_CANDIDATS articles, on elargit palier par palier (1 credit chacun) jusqu'a en avoir assez.
+      var paliers = shoppingOk ? paliersShopping_(produit, pays) : [], n = 0;
+      while (paliers.length && n < ASSOUPLIR_MAX && dedoublonne_(cands, produit).length < SEUIL_CANDIDATS) {
+        var pa = paliers.shift(), r2 = serpLot_(serp.cle, [pa.params])[0];
+        n++; servis++;
+        if (r2.erreur) { notes.push('Google Shopping assoupli : ' + r2.erreur); break; }
+        var l2 = lireShopping_(r2.o);
+        l2.forEach(function (c) { c.assoupli = n; });
+        cands = cands.concat(l2);
+        sources.push('Shopping assoupli ' + n + ' « ' + pa.params.q + ' »' + (pa.params.max_price ? '' : ' sans plafond de prix') + ' (' + l2.length + ')');
       }
+      if (n) notes.push('Recherche assouplie en ' + n + ' palier(s) : les criteres stricts donnaient trop peu d\'articles.');
+      consommeSerp_(servis);
     } finally {
       if (fichier) { try { fichier.fichier.setTrashed(true); } catch (e2) {} }
     }
-    if (produit.requete) {
-      try { var s = shopping_(serp.cle, produit, pays); cands = cands.concat(s); sources.push('Google Shopping (' + s.length + ')'); }
-      catch (err) { notes.push('Google Shopping : ' + err.message); }
-    }
-    majQuotaSerp_(serp.cle);
   }
 
   if (modelesRecherche_().length) { // seulement le jour ou la veille a trouve une recherche Google gratuite
@@ -250,10 +331,13 @@ function chercher_(produit, photo) {
   }
 
   cands = dedoublonne_(cands, produit);
-  var v = verifierPages_(cands);
+  // seuls les liens proposes par l'IA sont ouverts ici (lien mort = article invente) ; les prix des
+  // autres sont verifies apres l'affichage (verifierRecherche_)
+  var tv = Date.now(), v = verifierPages_(cands, function (c) { return c.origine === 'ia'; });
+  chrono_('pagesIa', tv);
   if (v.ecartes) notes.push(v.ecartes + ' article(s) propose(s) par l\'IA ecarte(s) : page introuvable.');
-  cands = v.candidats.slice(0, CANDIDATS_MAX);
-  if (!cands.length) throw new Error('aucun article similaire trouve' + (notes.length ? ' (' + notes.join(' ') + ')' : ''));
+  cands = v.candidats.sort(function (a, b) { return (a.assoupli || 0) - (b.assoupli || 0); }).slice(0, CANDIDATS_MAX);
+  if (!cands.length && produit.requete) notes.push('Requete Shopping utilisee : « ' + produit.requete + ' ».');
   return {candidats: cands, notes: notes, sources: sources};
 }
 
@@ -280,10 +364,38 @@ function majQuotaSerp_(cle) {
   } catch (err) {}
   return -1;
 }
-function serpApi_(cle, params) {
+// Le quota restant est relu au plus toutes les 6 h (Account API) ; entre-temps on le decompte ici.
+function consommeSerp_(n) {
+  var sp = PropertiesService.getScriptProperties(), brut = sp.getProperty('SERP_RESTE'), r = Number(brut);
+  if (brut !== null && !isNaN(r) && r >= 0) sp.setProperty('SERP_RESTE', String(Math.max(0, r - n)));
+}
+function urlSerp_(cle, params) {
   params.api_key = cle;
-  var qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
-  var rep = UrlFetchApp.fetch('https://serpapi.com/search.json?' + qs, {muteHttpExceptions: true});
+  return 'https://serpapi.com/search.json?' + Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+}
+// Plusieurs requetes SerpApi en parallele -> [{o} ou {erreur}]
+function serpLot_(cle, listeParams) {
+  if (!listeParams.length) return [];
+  var req = listeParams.map(function (p) { return {url: urlSerp_(cle, p), muteHttpExceptions: true}; });
+  var reps;
+  try { reps = UrlFetchApp.fetchAll(req); }
+  catch (err) { return req.map(function () { return {erreur: String(err.message || err).slice(0, 140)}; }); }
+  reps.forEach(function (r, i) { console.log("[sosie] serpapi " + listeParams[i].engine + " HTTP " + r.getResponseCode()); });
+  return reps.map(function (r, i) {
+    var d = {moteur: listeParams[i].engine, q: listeParams[i].q || '', http: r.getResponseCode()};
+    try {
+      var o = lireSerp_(r);
+      d.cles = Object.keys(o).filter(function (k) { return /result|error|information/.test(k); }).join(',');
+      if (o.error) d.messageGoogle = String(o.error).slice(0, 120);
+      DIAG_.push(d);
+      return {o: o};
+    } catch (err) { d.erreur = err.message; DIAG_.push(d); return {erreur: err.message}; }
+  });
+}
+function serpApi_(cle, params) {
+  return lireSerp_(UrlFetchApp.fetch(urlSerp_(cle, params), {muteHttpExceptions: true}));
+}
+function lireSerp_(rep) {
   var o = {};
   try { o = JSON.parse(rep.getContentText() || '{}'); } catch (err) {}
   if (rep.getResponseCode() === 401) throw new Error('cle SerpApi refusee');
@@ -292,20 +404,49 @@ function serpApi_(cle, params) {
   if (rep.getResponseCode() !== 200 && !o.error) throw new Error('HTTP ' + rep.getResponseCode());
   return o;
 }
-function lens_(cle, imgUrl, pays) {
-  var o = serpApi_(cle, {engine: 'google_lens', type: 'visual_matches', url: imgUrl, hl: 'fr', country: pays});
-  return (o.visual_matches || []).slice(0, 24).map(function (m) {
+// Lens renvoie aussi Pinterest, Instagram, des blogs... : seules les boutiques nous interessent.
+var HORS_BOUTIQUE = /(^|\.)(pinterest\.[a-z.]+|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|reddit\.com|x\.com|twitter\.com|wikipedia\.org|blogspot\.[a-z.]+|wordpress\.com|medium\.com|tumblr\.com|threads\.net|lemon8-app\.com|weheartit\.com)$/;
+function paramsLens_(imgUrl, pays) { return {engine: 'google_lens', type: 'visual_matches', url: imgUrl, hl: 'fr', country: pays}; }
+function lireLens_(o) {
+  return (o.visual_matches || []).filter(function (m) { return !HORS_BOUTIQUE.test(hote_(m.link)); }).slice(0, 24).map(function (m) {
     var pr = m.price || {};
     return cand_({titre: m.title, marchand: m.source, url: m.link, image: m.thumbnail || m.image,
       prix: pr.extracted_value, devise: pr.currency, origine: 'lens', enStock: m.in_stock});
   }).filter(function (c) { return c.url && c.titre; });
 }
-function shopping_(cle, produit, pays) {
+function paramsShopping_(produit, pays) {
   var q = (produit.requete + (produit.genre === 'femme' || produit.genre === 'homme' ? ' ' + produit.genre : '')).trim();
-  var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr'};
+  var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', google_domain: 'google.' + pays};
   if (produit.prix > 0 && produit.devise === 'EUR') params.max_price = Math.ceil(produit.prix * 1.05);
-  var o = serpApi_(cle, params);
-  return (o.shopping_results || []).slice(0, 30).map(function (m) {
+  return params;
+}
+// Paliers d'assouplissement, du plus proche au plus large :
+//  1. meme requete, sans plafond de prix (des articles un peu plus chers mais de meilleure qualite)
+//  2. type + couleur (+ genre)
+//  3. type (+ genre) seulement
+function paliersShopping_(produit, pays) {
+  var strict = paramsShopping_(produit, pays), g = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '';
+  var vus = {}, out = [];
+  var ajoute = function (q, plafond) {
+    q = String(q || '').replace(/\s+/g, ' ').trim();
+    var k = norm_(q) + '|' + (plafond || '');
+    if (!q || vus[k]) return;
+    vus[k] = true;
+    var p = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', google_domain: 'google.' + pays};
+    if (plafond) p.max_price = plafond;
+    out.push({params: p});
+  };
+  vus[norm_(strict.q) + '|' + (strict.max_price || '')] = true;
+  ajoute(strict.q, null);
+  ajoute([produit.categorie, produit.couleur, g].filter(Boolean).join(' '), null);
+  ajoute([produit.categorie, g].filter(Boolean).join(' '), null);
+  return out;
+}
+// Selon la mise en page Google, les produits arrivent sous plusieurs cles.
+function lireShopping_(o) {
+  var tous = [].concat(o.shopping_results || [], o.inline_shopping_results || []);
+  (o.categorized_shopping_results || []).forEach(function (c) { tous = tous.concat(c.shopping_results || []); });
+  return tous.slice(0, 30).map(function (m) {
     var occasion = JSON.stringify(m.extensions || []).match(/occasion|reconditionn|second/i) || m.second_hand_condition;
     return cand_({titre: m.title, marchand: m.source, url: m.link || m.product_link, image: m.thumbnail,
       prix: m.extracted_price, devise: 'EUR', origine: 'shopping', prixVerifie: m.extracted_price > 0,
@@ -359,10 +500,11 @@ function dedoublonne_(cands, produit) {
 
 // Ouvre les pages des candidats sans prix sur ou proposes par l'IA : lien mort -> ecarte (IA), prix et
 // image lus dans les donnees structurees de la page quand elle se laisse lire.
-function verifierPages_(cands) {
+function aVerifier_(c) { return c.origine === 'ia' || (!c.prixVerifie && c.origine !== 'shopping'); }
+function verifierPages_(cands, filtre) {
   var aVerifier = [];
   cands.forEach(function (c, i) {
-    if (c.origine === 'ia' || (!c.prixVerifie && c.origine !== 'shopping')) aVerifier.push(i);
+    if ((filtre || aVerifier_)(c)) aVerifier.push(i);
   });
   aVerifier = aVerifier.slice(0, VERIF_MAX);
   var reps = fetchTous_(aVerifier.map(function (i) { return cands[i].url; }));
@@ -370,7 +512,7 @@ function verifierPages_(cands) {
   aVerifier.forEach(function (i, k) {
     var c = cands[i], r = reps[k];
     if (!r) { c.lienVerifie = false; return; }
-    if (r.code === 404 || r.code === 410 || r.code === -1) { if (c.origine === 'ia') morts[i] = true; return; }
+    if (r.code === 404 || r.code === 410 || r.code === -1) { if (c.origine === 'ia') morts[i] = true; else c.lienVerifie = false; return; }
     if (r.code >= 400) { c.lienVerifie = false; return; } // site ferme aux robots : on garde, non verifie
     c.lienVerifie = true;
     var inf = infosPage_(r.html);
@@ -404,6 +546,29 @@ function fetchTous_(urls) {
   }
 }
 
+function economie_(o, produit) {
+  delete o.economie; delete o.economiePct;
+  if (produit.prix > 0 && o.prix > 0 && o.devise === produit.devise) {
+    o.economie = Math.round((produit.prix - o.prix) * 100) / 100;
+    o.economiePct = Math.round(100 * (produit.prix - o.prix) / produit.prix);
+  }
+}
+function aVerifierApres_(c) { return c.garder && !c.prixVerifie && c.origine !== 'shopping' && c.lienVerifie === undefined; }
+function verifierRecherche_(id) {
+  CHRONO_ = {};
+  var t = Date.now(), db = loadDb(), rec = db.recherches.filter(function (x) { return x.id === id; })[0];
+  if (!rec) throw new Error('recherche introuvable');
+  var cibles = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return b.similarite - a.similarite; }).slice(0, VERIF_MAX);
+  verifierPages_(cibles, function () { return true; });
+  cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; economie_(c, rec.produit); });
+  rec.verifie = true;
+  rec.aVerifier = 0;
+  rec.chrono = rec.chrono || {};
+  rec.chrono.prix = Date.now() - t;
+  avecDb_(function (d) { d.recherches = d.recherches.map(function (x) { return x.id === id ? rec : x; }); });
+  return rec;
+}
+
 // ---------------------------------------------------------------------------
 // 3. Classement : ressemblance, qualite, prix, magasin au Luxembourg
 // ---------------------------------------------------------------------------
@@ -419,9 +584,10 @@ var SCHEMA_CLASSEMENT = {
         similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle et de style avec la reference'},
         qualite: {type: 'integer', description: '0 a 10 : qualite probable (matiere, fabrication, reputation de la marque)'},
         qualiteConnue: {type: 'boolean', description: 'true si la composition est connue, false si la note repose sur la marque seule'},
-        raison: {type: 'string', description: 'Une phrase courte : ce qui ressemble, ce qui differe, la qualite'}
+        raison: {type: 'string', description: 'Une phrase de 15 mots au plus : ce qui ressemble, ce qui differe, la qualite'},
+        livreLu: {type: 'string', enum: ['oui', 'non', 'inconnu'], description: 'Le site marchand livre-t-il au Grand-Duche de Luxembourg ? oui seulement si tu en es sur, inconnu dans le doute'}
       },
-      required: ['i', 'marque', 'garder', 'similarite', 'qualite', 'qualiteConnue', 'raison']
+      required: ['i', 'marque', 'garder', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu']
     }},
     conseil: {type: 'string', description: 'Deux phrases : a quoi juger la qualite de ce type d\'article'}
   },
@@ -431,50 +597,57 @@ var SYS_CLASSEMENT = 'Tu es un acheteur mode exigeant. Tu compares des articles 
   'Sois severe sur la ressemblance (meme type, coupe, couleur, details) et honnete sur la qualite : une composition ' +
   'connue compte plus que la reputation d\'une marque. Reponds en francais.';
 
-function classer_(produit, recolte) {
-  var cands = (recolte.candidats || []).slice(0, CANDIDATS_MAX);
-  if (!cands.length) throw new Error('rien a classer');
+function classer_(produit, recolte, db) {
+  db = db || loadDb();
+  var cands = (recolte.candidats || []).slice().sort(function (a, b) { return (a.assoupli || 0) - (b.assoupli || 0); }).slice(0, CANDIDATS_MAX);
+  if (!cands.length) { // rien trouve : on l'explique, sans l'enregistrer dans l'historique
+    return {id: '', vide: true, date: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm"), produit: produit,
+      resultats: [], conseil: '', sources: recolte.sources || [], notes: recolte.notes || [], aVerifier: 0, chrono: CHRONO_,
+      version: VERSION, diag: DIAG_};
+  }
   var liste = cands.map(function (c, i) {
     return i + '. ' + c.titre + ' | site: ' + (c.marchand || hote_(c.url)) + ' | prix: ' + (c.prix ? c.prix + ' ' + c.devise : 'inconnu') +
       (c.composition ? ' | composition: ' + c.composition : '') + (c.note ? ' | ' + c.note : '') +
       (c.raisonIa ? ' | ' + c.raisonIa : '');
   }).join('\n');
+  var tc = Date.now();
   var r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
     texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + liste +
-      '\n\nNote chaque candidat (un resultat par numero).'});
+      '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'});
+  chrono_('classement', tc);
   var notes = {};
   ((r.json || {}).resultats || []).forEach(function (x) { if (x && x.i >= 0 && x.i < cands.length) notes[x.i] = x; });
 
+  var nonNotes = 0;
   var res = cands.map(function (c, i) {
     var n = notes[i] || {};
     var o = JSON.parse(JSON.stringify(c));
     o.marque = String(n.marque || c.marque || '').slice(0, 60);
-    o.garder = n.garder !== false && n.similarite != null;
-    o.similarite = borne_(n.similarite, 0, 10);
-    o.qualite = borne_(n.qualite, 0, 10);
+    // pas de note de l'IA (reponse incomplete) : on garde l'article, ressemblance inconnue (5/10)
+    if (n.similarite == null) { nonNotes++; o.nonNote = true; }
+    o.garder = n.garder !== false;
+    o.similarite = n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
+    o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);
     o.qualiteConnue = !!n.qualiteConnue;
     o.raison = String(n.raison || c.raisonIa || '').slice(0, 220);
-    if (produit.prix > 0 && o.prix > 0 && o.devise === produit.devise) {
-      o.economie = Math.round((produit.prix - o.prix) * 100) / 100;
-      o.economiePct = Math.round(100 * (produit.prix - o.prix) / produit.prix);
-    }
+    economie_(o, produit);
     return o;
   });
 
-  var luNote = '';
+  var luNote = nonNotes ? 'Le classement IA n\'a pas note ' + nonNotes + ' article(s) sur ' + res.length + ' : gardes avec une ressemblance inconnue (5/10).' : '';
+  DIAG_.push({classementIA: (r.modele || '') + ', ' + (res.length - nonNotes) + '/' + res.length + ' notes'});
   try {
     var refPrix = produit.prix > 0 ? produit.prix : 0;
     var ordre = res.filter(function (c) { return c.garder; }).sort(function (a, b) {
       var va = a.similarite + a.qualite - (refPrix && a.prix > refPrix ? 5 : 0), vb = b.similarite + b.qualite - (refPrix && b.prix > refPrix ? 5 : 0);
       return vb - va;
     });
-    luNote = magasinsLu_(res, ordre) || '';
+    var tm = Date.now();
+    var nm = magasinsLu_(res, ordre, db) || '';
+    luNote = [luNote, nm].filter(Boolean).join(' ');
+    chrono_('magasins', tm);
   } catch (err) { luNote = 'Magasins au Luxembourg non verifies : ' + err.message; }
-  try { livraisonsLu_(res); }
-  catch (err) {
-    res.forEach(function (c) { c.livraison = {statut: livreLuUrl_(c.url) ? 'oui' : 'inconnu'}; });
-    luNote = (luNote ? luNote + ' ' : '') + 'Livraison au Luxembourg non verifiee : ' + err.message;
-  }
+  livraisonsLu_(res, notes, db);
 
   var rec = {
     id: Utilities.getUuid().slice(0, 8),
@@ -483,12 +656,22 @@ function classer_(produit, recolte) {
     resultats: res,
     conseil: String((r.json || {}).conseil || '').slice(0, 400),
     sources: recolte.sources || [],
-    notes: (recolte.notes || []).concat(luNote ? [luNote] : [])
+    notes: (recolte.notes || []).concat(luNote ? [luNote] : []),
+    aVerifier: res.filter(aVerifierApres_).length,
+    chrono: CHRONO_,
+    version: VERSION,
+    diag: DIAG_
   };
-  avecDb_(function (db) {
-    db.recherches.unshift(rec);
-    db.recherches = db.recherches.slice(0, HISTORIQUE_MAX);
+  var tw = Date.now();
+  avecDb_(function (d) { // une seule ecriture : recherche + caches enrichis
+    ['lu', 'livraison'].forEach(function (k) {
+      d[k] = d[k] || {};
+      Object.keys(db[k] || {}).forEach(function (e) { d[k][e] = db[k][e]; });
+    });
+    d.recherches.unshift(rec);
+    d.recherches = d.recherches.slice(0, HISTORIQUE_MAX);
   });
+  chrono_('drive', tw);
   return rec;
 }
 
@@ -503,8 +686,9 @@ function enseigne_(c) {
   if (c.marque) return c.marque;
   return PLACES_DE_MARCHE.indexOf(norm_(c.marchand)) >= 0 ? '' : c.marchand;
 }
-function magasinsLu_(res, ordre) {
-  var db = loadDb(), cache = db.lu || {}, maint = Date.now(), note = '', nouveau = false;
+function magasinsLu_(res, ordre, db) {
+  db.lu = db.lu || {};
+  var cache = db.lu, maint = Date.now(), note = '';
   var frais = function (e) { return e && maint - e.t < (LU_CACHE_JOURS[e.statut] || 14) * 86400000; };
   var aChercher = [], vus = {};
   (ordre || res).forEach(function (c) {
@@ -516,22 +700,21 @@ function magasinsLu_(res, ordre) {
   });
   if (aChercher.length && modelesRecherche_().length) {
     luParGemini_(aChercher.slice(0, 20), cache, maint);
-    nouveau = true;
   } else if (aChercher.length) {
     var serp = serpDispo_();
     if (!serp.cle) note = 'Magasins au Luxembourg non verifies (pas de cle SerpApi).';
     else {
       var budget = Math.max(0, Math.min(LU_MAPS_MAX, serp.reste >= 0 ? serp.reste - SERP_RESERVE : LU_MAPS_MAX));
-      aChercher.slice(0, budget).forEach(function (nom) {
-        try { cache[norm_(nom)] = luParMaps_(serp.cle, nom, maint); nouveau = true; }
-        catch (err) { note = 'Google Maps : ' + err.message; }
+      var noms = aChercher.slice(0, budget);
+      serpLot_(serp.cle, noms.map(paramsMaps_)).forEach(function (r, i) {
+        if (r.erreur) { note = 'Google Maps : ' + r.erreur; return; }
+        cache[norm_(noms[i])] = lieuxMaps_(r.o, noms[i], maint);
       });
+      consommeSerp_(noms.length);
       var restent = aChercher.length - budget;
       if (restent > 0) note = (note ? note + ' ' : '') + restent + ' enseigne(s) pas encore verifiee(s) au Luxembourg (elles le seront au fil des recherches).';
-      if (nouveau) majQuotaSerp_(serp.cle);
     }
   }
-  if (nouveau) avecDb_(function (d) { d.lu = cache; });
   res.forEach(function (c) {
     var a = entreeLu_(cache, c.marque), b = entreeLu_(cache, c.marchand);
     var e = (a && a.statut === 'oui') ? a : (b && b.statut === 'oui') ? b : a || b;
@@ -564,8 +747,8 @@ function auLuxembourg_(p) {
   }
   return /luxembourg|luxemburg|letzebuerg|\bL-\d{4}\b/i.test(adr);
 }
-function luParMaps_(cle, nom, t) {
-  var o = serpApi_(cle, {engine: 'google_maps', type: 'search', q: nom + ' Luxembourg', ll: LU_LL, hl: 'fr'});
+function paramsMaps_(nom) { return {engine: 'google_maps', type: 'search', q: nom + ' Luxembourg', ll: LU_LL, hl: 'fr'}; }
+function lieuxMaps_(o, nom, t) {
   var places = (o.local_results || []).concat(o.place_results ? [o.place_results] : []);
   var k = ' ' + norm_(nom) + ' ', lieux = [];
   places.forEach(function (p) {
@@ -584,15 +767,6 @@ function luParMaps_(cle, nom, t) {
 // comme « Luxembourg »). Sur : site luxembourgeois (.lu, /lu/, /fr-lu/...). Sinon : avis de Gemini sur
 // le marchand, affiche « a confirmer », garde 3 mois ; dans le doute Gemini repond « inconnu ».
 var LIVRAISON_CACHE_JOURS = {probable: 90, non: 90, inconnu: 14};
-var SCHEMA_LIVRAISON = {
-  type: 'object',
-  properties: {marchands: {type: 'array', items: {
-    type: 'object',
-    properties: {n: {type: 'integer'}, livre: {type: 'string', enum: ['oui', 'non', 'inconnu']}},
-    required: ['n', 'livre']
-  }}},
-  required: ['marchands']
-};
 function livreLuUrl_(u) {
   u = String(u || '');
   return /^https?:\/\/[^\/?#]+\.lu(?=[\/?#:]|$)/i.test(u) ||
@@ -603,36 +777,18 @@ function cleMarchand_(c) {
   var h = hote_(c.url);
   return !h || /(^|\.)google\./.test(h) ? norm_(c.marchand) : h;
 }
-function livraisonsLu_(res) {
-  var db = loadDb(), cache = db.livraison || {}, maint = Date.now();
+function livraisonsLu_(res, avis, db) {
+  db.livraison = db.livraison || {};
+  var cache = db.livraison, maint = Date.now();
   var frais = function (e) { return e && maint - e.t < (LIVRAISON_CACHE_JOURS[e.statut] || 14) * 86400000; };
-  var demandes = [], vus = {};
-  res.forEach(function (c) {
-    if (!c.garder || livreLuUrl_(c.url)) return;
-    var k = cleMarchand_(c);
-    if (!k || vus[k] || frais(cache[k])) return;
-    vus[k] = true;
-    var h = hote_(c.url);
-    demandes.push({k: k, nom: (c.marchand || '') + (h && !/(^|\.)google\./.test(h) ? ' (' + h + ')' : '')});
+  var nouveaux = {};
+  res.forEach(function (c, i) {
+    var k = cleMarchand_(c), a = (avis[i] || {}).livreLu;
+    if (!k || !a || livreLuUrl_(c.url) || (frais(cache[k]) && !nouveaux[k])) return;
+    var st = a === 'oui' ? 'probable' : a === 'non' ? 'non' : 'inconnu';
+    // plusieurs articles du meme marchand : un « oui » l'emporte
+    if (!nouveaux[k] || st === 'probable') { cache[k] = {statut: st, t: maint}; nouveaux[k] = true; }
   });
-  demandes = demandes.slice(0, 30);
-  if (demandes.length) {
-    var r = appelIA_({modeles: GEMINI_MODELES, schema: SCHEMA_LIVRAISON, max: 3000,
-      systeme: 'Tu connais les boutiques en ligne europeennes et les pays ou elles livrent.',
-      texte: 'Pour chaque boutique ci-dessous, la boutique en ligne livre-t-elle au Grand-Duche de Luxembourg (le ' +
-        'Luxembourg fait partie des pays de livraison proposes sur son site) ? Reponds « oui » seulement si tu en es sur, ' +
-        '« non » si elle ne livre pas au Luxembourg, « inconnu » dans le doute ou si tu ne connais pas la boutique.\n' +
-        demandes.map(function (d, i) { return i + '. ' + d.nom; }).join('\n')});
-    var vu = {};
-    ((r.json || {}).marchands || []).forEach(function (m) {
-      var d = demandes[m.n];
-      if (!d) return;
-      cache[d.k] = {statut: m.livre === 'oui' ? 'probable' : m.livre === 'non' ? 'non' : 'inconnu', t: maint};
-      vu[d.k] = true;
-    });
-    demandes.forEach(function (d) { if (!vu[d.k]) cache[d.k] = {statut: 'inconnu', t: maint}; });
-    avecDb_(function (d) { d.livraison = cache; });
-  }
   res.forEach(function (c) {
     if (livreLuUrl_(c.url)) { c.livraison = {statut: 'oui'}; return; }
     var e = cache[cleMarchand_(c)];
@@ -840,6 +996,7 @@ function appelIA_(o) {
       var r = requeteGemini_(cle, m, {entree: entree, systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max});
       var code = r.code;
       trace.push(m.replace('gemini-', '') + ' ' + code);
+      console.log("[sosie] gemini " + m + " HTTP " + code + " en " + r.ms + " ms" + (r.msg ? " : " + r.msg : ""));
       if (code === 404) continue;
       if (code === 429) { quota++; continue; }
       if (code === 503 || code === 500 || code === 0) { sature++; continue; }

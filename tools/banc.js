@@ -8,12 +8,12 @@ function monde(routeur) {
   const props = {API_KEY: "k", GEMINI_API_KEY: "g", SERPAPI_KEY: "s"};
   const fichiers = {};
   let nId = 0;
-  const appels = [];
+  const appels = [], lots = [], drive = {lectures: 0, ecritures: 0};
   const fichier = (nom, contenu) => {
     const id = "f" + (++nId);
     const f = {id, nom, contenu, corbeille: false, partage: null,
       getId: () => id, isTrashed: () => f.corbeille, setTrashed: v => { f.corbeille = v; },
-      getBlob: () => ({getDataAsString: () => f.contenu}), setContent: c => { f.contenu = c; },
+      getBlob: () => ({getDataAsString: () => { drive.lectures++; return f.contenu; }}), setContent: c => { drive.ecritures++; f.contenu = c; },
       setSharing: (a, p) => { f.partage = a + "/" + p; }};
     fichiers[id] = f;
     return f;
@@ -30,11 +30,11 @@ function monde(routeur) {
     return rep(r[0], r[1]);
   };
   const ctx = {
-    console, JSON, Math, Date, String, Number, Array, Object, RegExp, Error, isNaN, encodeURIComponent, parseInt,
+    console: {log: () => {}}, JSON, Math, Date, String, Number, Array, Object, RegExp, Error, isNaN, encodeURIComponent, parseInt,
     PropertiesService: {getScriptProperties: () => ({
       getProperty: k => props[k] == null ? null : props[k], setProperty: (k, v) => { props[k] = String(v); },
       deleteProperty: k => { delete props[k]; }})},
-    UrlFetchApp: {fetch, fetchAll: reqs => reqs.map(q => fetch(q.url, q))},
+    UrlFetchApp: {fetch, fetchAll: reqs => { lots.push(reqs.map(q => q.url)); return reqs.map(q => fetch(q.url, q)); }},
     Utilities: {formatDate: (d, tz, f) => f === "yyyy-MM-dd" ? "2026-12-01" : "2026-12-01T21:00", getUuid: () => "id" + String(++nId).padStart(6, "0") + "-0000",
       sleep: () => {}, base64Decode: s => s, newBlob: () => ({})},
     DriveApp: {getFoldersByName: () => ({hasNext: () => true, next: () => dossier}), createFolder: () => dossier,
@@ -49,7 +49,8 @@ function monde(routeur) {
   };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
-  return {ctx, props, appels, fichiers};
+  ctx.SEUIL_CANDIDATS = 0; // par defaut pas d assouplissement ; les tests d assouplissement le remettent a 20
+  return {ctx, props, appels, fichiers, lots, drive};
 }
 
 // --- reponses simulees -------------------------------------------------------
@@ -91,7 +92,9 @@ function routeurBase(sur) {
       if (p.response_format && /Candidats/.test(t)) {
         const n = (t.match(/^\d+\. /gm) || []).length;
         const res = [];
-        for (let i = 0; i < n; i++) res.push({i, marque: i === 0 ? "Zara" : "Asos", garder: i !== 2, similarite: 8 - i, qualite: 6, qualiteConnue: i === 0, raison: "proche"});
+        const lignes = t.split("\n").filter(l => /^\d+\. /.test(l));
+        for (let i = 0; i < n; i++) res.push({i, marque: i === 0 ? "Zara" : "Asos", garder: i !== 2, similarite: 8 - i, qualite: 6, qualiteConnue: i === 0, raison: "proche",
+          livreLu: /site: mango/i.test(lignes[i]) ? "oui" : /asos/i.test(lignes[i]) ? "inconnu" : "non"});
         return gem(JSON.stringify({resultats: res, conseil: "Regarder le grammage."}));
       }
       if (p.response_format) return gem(JSON.stringify(PRODUIT_IA));
@@ -200,7 +203,7 @@ test("chercher : avec recherche Gemini (veille) -> + articles web, liens morts e
   assert.ok(/98% coton/.test(zara.composition), zara.composition);
   assert.ok(!c.find(x => /fantome/.test(x.url)), "lien 404 de l'IA ecarte");
   assert.ok(RECOLTE.notes.some(n => /1 article/.test(n)));
-  assert.strictEqual(c.find(x => /asos/.test(x.url)).lienVerifie, false, "403 garde mais non verifie");
+  assert.strictEqual(c.find(x => /asos/.test(x.url)).lienVerifie, undefined, "page Lens pas ouverte pendant la recherche");
 });
 
 test("chercher : photo sans image de page -> fichier Drive public puis corbeille", () => {
@@ -213,11 +216,13 @@ test("chercher : photo sans image de page -> fichier Drive public puis corbeille
   assert.ok(appels.some(a => /google_lens/.test(a.url) && /drive.google.com/.test(decodeURIComponent(a.url))));
 });
 
-test("chercher : ni SerpApi ni recherche Gemini -> erreur qui dit pourquoi", () => {
+test("trouver : ni SerpApi ni recherche Gemini -> resultat vide explique, pas d'erreur", () => {
   const w = monde(routeurBase());
   delete w.props.SERPAPI_KEY;
-  const e = w.ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]}).error;
-  assert.ok(/aucun article/.test(e) && /SerpApi/.test(e), e);
+  const r = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]});
+  assert.ok(!r.error, r.error);
+  assert.strictEqual(r.result.vide, true);
+  assert.ok(r.result.notes.some(n => /SerpApi/.test(n)), JSON.stringify(r.result.notes));
 });
 
 test("chercher : quota SerpApi epuise -> aucune requete Lens/Shopping", () => {
@@ -269,10 +274,9 @@ test("classer : livraison au Luxembourg (URL sure, sinon avis Gemini en cache)",
   assert.strictEqual(par(x => /zara\.com\/lu\//.test(x.url)), "oui", "site /lu/");
   assert.strictEqual(par(x => x.marchand === "Mango"), "probable", "avis Gemini");
   assert.strictEqual(par(x => /asos/.test(x.url)), "inconnu");
-  const n = () => w.appels.filter(a => a.payload && /livre-t-elle au Grand-Duche/.test(JSON.stringify(a.payload))).length;
-  assert.strictEqual(n(), 1);
-  w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, RECOLTE]});
-  assert.strictEqual(n(), 1, "marchands deja connus : pas de nouvel appel");
+  const gem = () => w.appels.filter(a => a.payload && a.payload.model).length;
+  assert.strictEqual(gem(), 1, "livraison demandee dans le meme appel que le classement");
+  assert.ok(w.appels.some(a => a.payload && /livre au Luxembourg/.test(JSON.stringify(a.payload))));
 });
 
 test("classer : enseigne connue et ses variantes -> aucune requete Maps", () => {
@@ -286,6 +290,172 @@ test("classer : enseigne connue et ses variantes -> aucune requete Maps", () => 
   const rec = w.ctx.handle({key: "k", fn: "classer", args: [PRODUIT, {candidats: [variante]}]}).result;
   assert.strictEqual(w.appels.filter(a => /google_maps/.test(a.url)).length, n0, "pas de nouvelle requete");
   assert.strictEqual(rec.resultats[0].lu.statut, "oui");
+});
+
+test("trouver : Lens + Shopping en parallele, Maps en parallele, 1 seul appel Gemini, 1 lecture + 1 ecriture Drive", () => {
+  const w = monde(routeurBase());
+  const avant = {l: w.drive.lectures, e: w.drive.ecritures};
+  const r = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]});
+  assert.ok(!r.error, r.error);
+  const rec = r.result;
+  assert.ok(rec.resultats.length >= 2 && rec.id);
+  const lotSerp = w.lots.find(l => l.some(u => /google_lens/.test(u)));
+  assert.ok(lotSerp && lotSerp.some(u => /google_shopping/.test(u)), "Lens et Shopping dans le meme lot");
+  const lotMaps = w.lots.filter(l => l.some(u => /google_maps/.test(u)));
+  assert.strictEqual(lotMaps.length, 1, "Maps en un seul lot");
+  assert.strictEqual(w.appels.filter(a => a.payload && a.payload.model).length, 1, "un seul appel Gemini");
+  assert.strictEqual(w.drive.ecritures - avant.e, 1, "une seule ecriture Drive");
+  assert.ok(w.drive.lectures - avant.l <= 2, "lectures Drive : " + (w.drive.lectures - avant.l));
+  const e = w.ctx.handle({key: "k", fn: "data"}).result;
+  assert.strictEqual(e.historique[0].url, "https://www.subdued.com/fr/jean-lexi", "url gardee pour rouvrir sans relancer");
+  assert.strictEqual(Number(w.props.SERP_RESTE), 200 - 2 - lotMaps[0].length, "quota decompte sans rappeler SerpApi");
+  assert.strictEqual(w.appels.filter(a => /account\.json/.test(a.url)).length, 1, "Account API lue une seule fois");
+});
+
+test("verifier : prix des pages lus APRES l'affichage, enregistres, chronometre", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => {
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
+      {title: "Asos Design jean droit", link: "https://www.asos.com/fr/jean/123", source: "ASOS"},
+      {title: "Arket jean droit", link: "https://www.arket.com/fr/p1", source: "Arket"}]}];
+    if (url.indexOf("arket.com") >= 0) return [200, '<script type="application/ld+json">{"@type":"Product","name":"Jean","offers":{"price":"59","priceCurrency":"EUR"}}</script>'];
+    return base(url, p);
+  });
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  assert.ok(!w.appels.some(a => /arket\.com\/fr/.test(a.url)), "aucune page marchande ouverte pendant la recherche");
+  const arket0 = rec.resultats.find(x => /arket/.test(x.url));
+  assert.strictEqual(arket0.prix, 0);
+  assert.ok(rec.aVerifier >= 2, "a verifier : " + rec.aVerifier);
+  ["lensShopping", "classement", "magasins", "drive"].forEach(k => assert.ok(rec.chrono[k] >= 0, "chrono " + k));
+  const v = w.ctx.handle({key: "k", fn: "verifier", args: [rec.id]}).result;
+  const arket = v.resultats.find(x => /arket/.test(x.url));
+  assert.strictEqual(arket.prix, 59);
+  assert.strictEqual(arket.prixVerifie, true);
+  assert.strictEqual(arket.economiePct, Math.round(100 * (89.9 - 59) / 89.9));
+  assert.strictEqual(v.resultats.find(x => /asos/.test(x.url)).lienVerifie, false, "403 : garde, non verifie");
+  assert.strictEqual(v.verifie, true);
+  assert.ok(v.chrono.prix >= 0);
+  const relu = w.ctx.handle({key: "k", fn: "recherche", args: [rec.id]}).result;
+  assert.strictEqual(relu.resultats.find(x => /arket/.test(x.url)).prix, 59, "enregistre dans l'historique");
+});
+
+test("analyser : chronometre page + IA renvoye", () => {
+  const {ctx} = monde(routeurBase());
+  const p = ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr/jean-lexi"}]}).result;
+  assert.ok(p.chrono.page >= 0 && p.chrono.ia >= 0);
+  const w = monde(routeurBase());
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]}).result;
+  assert.strictEqual(rec.produit.chrono, undefined, "chrono de lecture pas stocke dans le produit");
+});
+
+test("site bloque (Sezane) : image donnee par Gemini -> Google Lens lance quand meme", () => {
+  const base = routeurBase({subdued: [403, "cloudflare"], gemini: (p, outils) => outils === "url_context"
+    ? gem(JSON.stringify(Object.assign({}, PRODUIT_IA, {image: "https://media.sezane.com/pull-joseph.jpg"}))) : null});
+  const w = monde(base);
+  const p = w.ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr/pull"}]}).result;
+  assert.strictEqual(p.image, "https://media.sezane.com/pull-joseph.jpg");
+  w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  assert.ok(w.appels.some(a => /google_lens/.test(a.url) && /media.sezane.com/.test(decodeURIComponent(a.url))));
+});
+
+test("page bloquee et Gemini sans requete -> requete de secours, jamais « undefined »", () => {
+  const w = monde(routeurBase({subdued: [403, "cloudflare"], gemini: (p, outils) => outils === "url_context"
+    ? gem(JSON.stringify({nom: "Pull Joseph", marque: "Sezane", categorie: "pull", couleur: "marron glace"})) : null}));
+  const p = w.ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr/pull"}]}).result;
+  assert.strictEqual(p.requete, "pull marron glace");
+  const w2 = monde(routeurBase({subdued: [403, "x"], gemini: (q, outils) => outils === "url_context" ? gem('{"nom":"Pull Joseph"}') : null}));
+  const p2 = w2.ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr/pull"}]}).result;
+  assert.strictEqual(p2.requete, "Pull Joseph");
+});
+
+const shopListe = (n, pre) => ({shopping_results: Array.from({length: n}, (_, i) =>
+  ({title: pre + " " + i, product_link: "https://www.google.com/shopping/product/" + pre + i, source: "Boutique" + i, extracted_price: 40 + i}))});
+
+test("assouplissement : strict trop maigre -> paliers jusqu'a 20 articles, plus proches classes d'abord", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => {
+    const u = decodeURIComponent(url);
+    if (!/engine=google_shopping/.test(u)) return base(url, p);
+    if (/max_price/.test(u)) return [200, {search_information: {}}];                   // strict : rien
+    if (/q=pull marron femme/.test(u)) return [200, {categorized_shopping_results: [shopListe(25, "large")]}]; // palier 2
+    return [200, shopListe(3, "sansplafond")];                                          // palier 1
+  });
+  w.ctx.SEUIL_CANDIDATS = 20;
+  const p = Object.assign({}, PRODUIT, {image: "", categorie: "pull", couleur: "marron", genre: "femme"});
+  const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  assert.ok(!r.error, r.error);
+  const shop = w.appels.filter(a => /google_shopping/.test(a.url)).map(a => decodeURIComponent(a.url));
+  assert.strictEqual(shop.length, 3, "strict + 2 paliers, le 3e inutile : " + shop.join("\n"));
+  assert.ok(!/max_price/.test(shop[1]) && /q=jean droit brut taille haute femme/.test(shop[1]), shop[1]);
+  assert.ok(/q=pull marron femme/.test(shop[2]), shop[2]);
+  assert.ok(r.result.sources.some(x => /assoupli 2 « pull marron femme » sans plafond de prix \(25\)/.test(x)), JSON.stringify(r.result.sources));
+  assert.ok(r.result.notes.some(n => /assouplie en 2 palier/.test(n)));
+  const ordre = r.result.resultats.map(x => x.assoupli || 0);
+  assert.strictEqual(ordre.join(), ordre.slice().sort((a, b) => a - b).join(), "paliers stricts classes avant les larges");
+  assert.strictEqual(Number(w.props.SERP_RESTE), 200 - 3 - w.appels.filter(a => /google_maps/.test(a.url)).length, "1 credit par palier");
+});
+
+test("assouplissement : strict deja riche (>= 20) -> aucun palier, aucun credit de plus", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => /engine=google_shopping/.test(url) ? [200, shopListe(24, "strict")] : base(url, p));
+  w.ctx.SEUIL_CANDIDATS = 20;
+  const r = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]});
+  assert.strictEqual(w.appels.filter(a => /google_shopping/.test(a.url)).length, 1);
+  assert.ok(!r.result.notes.some(n => /assouplie/.test(n)));
+});
+
+test("assouplissement : tout est vide -> 3 paliers au plus puis resultat vide explique", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => /engine=google_shopping/.test(url) ? [200, {}] : base(url, p));
+  w.ctx.SEUIL_CANDIDATS = 20;
+  const p = Object.assign({}, PRODUIT, {image: "", categorie: "pull", couleur: "marron", genre: "femme"});
+  const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  assert.strictEqual(w.appels.filter(a => /google_shopping/.test(a.url)).length, 4);
+  assert.strictEqual(r.result.vide, true);
+  assert.ok(r.result.notes.some(n => /Google Lens non lance/.test(n)));
+});
+
+test("rien trouve : resultat vide (pas d'interruption), chaque source expliquee, rien dans l'historique", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => /engine=google_shopping/.test(url) ? [200, {}] : base(url, p));
+  const p = Object.assign({}, PRODUIT, {image: ""});
+  const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  assert.ok(!r.error, r.error);
+  const t = r.result.sources.concat(r.result.notes).join(" | ");
+  assert.strictEqual(r.result.vide, true);
+  assert.ok(/Google Shopping \(0\)/.test(t) && /Google Lens non lance/.test(t) && /Requete Shopping/.test(t), t);
+  assert.strictEqual(w.ctx.handle({key: "k", fn: "data"}).result.historique.length, 0);
+  assert.ok(/google_domain=google.fr/.test(w.appels.find(a => /google_shopping/.test(a.url)).url));
+});
+
+test("classement IA incomplet -> articles non notes gardes (5/10), note explicative", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => p.response_format && /Candidats/.test(t)
+    ? gem(JSON.stringify({resultats: [{i: 0, marque: "Zara", garder: true, similarite: 8, qualite: 6, qualiteConnue: true, raison: "", livreLu: "oui"}], conseil: ""}))
+    : null}));
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  assert.ok(rec.resultats.length >= 2);
+  assert.ok(rec.resultats.every(x => x.garder), "aucun ecarte faute de note");
+  assert.strictEqual(rec.resultats[1].similarite, 5);
+  assert.strictEqual(rec.resultats[1].nonNote, true);
+  assert.ok(rec.notes.some(n => /pas note 1 article/.test(n)), JSON.stringify(rec.notes));
+  assert.ok(rec.version && rec.diag.some(d => d.moteur === "google_shopping" && d.http === 200 && /shopping_results/.test(d.cles)), JSON.stringify(rec.diag));
+});
+
+test("testerSources : version, quota, Shopping reel, Gemini", () => {
+  const w = monde(routeurBase());
+  const l = w.ctx.handle({key: "k", fn: "testerSources"}).result;
+  const t = l.join("\n");
+  assert.ok(/Version du serveur/.test(t) && /requetes restantes ce mois : 200/.test(t) && /« pull femme » : 2 article/.test(t) && /HTTP 200/.test(t), t);
+});
+
+test("Lens : Pinterest, Instagram et blogs ecartes", () => {
+  const {ctx} = monde(routeurBase());
+  const l = ctx.lireLens_({visual_matches: [
+    {title: "Epingle", link: "https://www.pinterest.fr/pin/1", source: "Pinterest"},
+    {title: "Post", link: "https://www.instagram.com/p/1", source: "Instagram"},
+    {title: "Blog", link: "https://mode.blogspot.com/2026/jean", source: "Blog"},
+    {title: "Jean droit", link: "https://www.arket.com/fr/p/1", source: "Arket"}]});
+  assert.strictEqual(l.map(c => c.marchand).join(), "Arket");
 });
 
 test("livreLuUrl_ : sites luxembourgeois reconnus", () => {

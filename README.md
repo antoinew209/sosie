@@ -12,7 +12,11 @@ dernière veille).
 
 ## Comment ça cherche
 
-Une recherche = 3 appels successifs (chacun reste loin de la limite de temps d'Apps Script) :
+Une recherche = 2 appels : `analyser` (la fiche de départ s'affiche tout de suite), puis `trouver`
+(étapes 2 et 3 ci-dessous en un seul appel : une lecture et une écriture Drive, Lens + Shopping en
+parallèle, Google Maps en parallèle, un seul appel Gemini qui note les articles ET dit si chaque site
+livre au Luxembourg). Un lien déjà cherché il y a moins de 7 jours se rouvre instantanément depuis
+l'historique, sans crédit (bouton « Relancer la recherche » pour forcer).
 
 1. **`analyser`** — lit la fiche produit (données structurées schema.org / Open Graph + texte de la
    page). Si le site refuse les robots, Gemini lit la page lui-même (outil `url_context`, gratuit).
@@ -35,6 +39,12 @@ Une recherche = 3 appels successifs (chacun reste loin de la limite de temps d'A
    **Livraison au Luxembourg** (compte aussi comme « Luxembourg », choix du 01/12) : sûre si le lien
    est un site luxembourgeois (`.lu`, `/lu/`, `/fr-lu/`, `fr_lu`...) ; sinon Gemini donne son avis sur
    le marchand (« à confirmer » dans l'app, « inconnu » dans le doute), gardé 3 mois.
+
+**Assouplissement si besoin** : les critères stricts d'abord (requête précise, prix plafonné). S'ils
+donnent moins de 20 articles, Google Shopping est relancé par paliers de plus en plus larges (même
+requête sans plafond de prix, puis type + couleur, puis type seul ; 1 crédit par palier, 3 au plus).
+À l'affichage, si moins de 3 articles passent le seuil de ressemblance (6/10), il descend à 4 puis
+à 0, avec un bandeau « voici ceux qui ressemblent le plus malgré tout ».
 
 Filtres dans l'app : **meilleur rapport qualité/prix** (60 % qualité + 40 % ressemblance, rapporté
 au prix), **moins cher**, **au Luxembourg**, **tout**.
