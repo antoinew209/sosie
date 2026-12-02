@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 ia rapide';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 dupes';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -889,9 +889,10 @@ var SCHEMA_CLASSEMENT = {
         raison: {type: 'string', description: 'Une phrase de 15 mots au plus : ce qui ressemble, ce qui differe, la qualite'},
         livreLu: {type: 'string', enum: ['oui', 'non', 'inconnu'], description: 'Le site marchand livre-t-il au Grand-Duche de Luxembourg ? oui seulement si tu en es sur, inconnu dans le doute'},
         suspect: {type: 'boolean', description: 'true si la boutique semble frauduleuse : site sans rapport avec la mode (immobilier, informatique...), titre spam (« HOT ! », melange de langues, numero de reference, nom de celebrite), prix de marque irrealiste'},
+        liste: {type: 'boolean', description: 'true si la page montre plusieurs articles (categorie, collection, resultats de recherche, soldes, catalogue, agregateur « 135 articles »), false pour la fiche d\'un seul article'},
         presse: {type: 'boolean', description: 'true si la page n\'est pas une boutique mais un article de presse, de blog ou de photos de celebrite (look de star, paparazzi) ; false pour une boutique ou le site de la marque'}
       },
-      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu', 'suspect', 'presse']
+      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu', 'suspect', 'liste', 'presse']
     }},
     conseil: {type: 'string', description: 'Deux phrases : a quoi juger la qualite de ce type d\'article'}
   },
@@ -956,6 +957,9 @@ function classer_(produit, recolte, db) {
     if (n.suspect) { o.original = false; o.suspect = true; }
     // 02/12 (demande du user) : article de presse / photo de celebrite sans prix ni boutique -> retire
     if (n.presse && !(c.prix > 0) && !memeMarque_(refMarque || o.marque, siteMarque)) { o.presseOriginal = o.original; o.original = false; o.presse = true; n.garder = false; }
+    // 02/12 (objectif : similaire et moins cher) : pages de liste/catalogue retirees ; la recherche ciblee sur la
+    // marque sert a trouver l'original, ses autres pages (modeles de la marque, chers) ne sont gardees que si quasi identiques
+    if (!o.original && (n.liste || (c.marqueCible && !(n.similarite >= 8)))) { o.horsSujet = n.liste ? 'liste' : 'marque'; n.garder = false; }
     o.garder = !n.suspect && (n.garder !== false || o.original);
     o.similarite = o.original ? 10 : n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
     o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);

@@ -575,7 +575,9 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
     if (p.response_format && /meme photo :/.test(t)) return gem(JSON.stringify({marque: "Golf le Fleur", modele: "pull col V torsade", confiance: "haute"}));
     if (p.response_format && /Candidats/.test(t)) {
       const lignes = t.split("\n").filter(l => /^\d+\. /.test(l));
-      return gem(JSON.stringify({resultats: lignes.map((l, i) => /golf le fleur/i.test(l)
+      return gem(JSON.stringify({resultats: lignes.map((l, i) => /Knitwear collection/.test(l) ? {i, marque: "Golf le Fleur", garder: true, memeArticle: false, similarite: 6, qualite: 7, qualiteConnue: false, raison: "liste", livreLu: "oui", liste: true}
+        : /polo shirt/.test(l) ? {i, marque: "Golf le Fleur", garder: true, memeArticle: false, similarite: 5, qualite: 7, qualiteConnue: false, raison: "autre modele", livreLu: "oui"}
+        : /golf le fleur/i.test(l)
         ? {i, marque: "Golf le Fleur", garder: false, memeArticle: false, similarite: 9, qualite: 7, qualiteConnue: false, raison: "lookbook", livreLu: "inconnu"}
         : /vogue/i.test(l) ? {i, marque: "", garder: false, memeArticle: false, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non"}
         : /SSENSE/i.test(l) ? {i, marque: "Bode", garder: true, memeArticle: false, similarite: 7, qualite: 5, qualiteConnue: false, raison: "presse ?", livreLu: "oui", presse: true}
@@ -599,7 +601,9 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
     if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
       {title: "Fred Perry Cable Knit", link: "https://www.careofcarl.fr/fp", source: "Care of Carl"}]}];
     if (url.indexOf("engine=google&") >= 0) return [200, {organic_results: [
-      {title: "A Knit By - le FLEUR*", link: "https://golflefleur.com/blogs/catalog/a-knit-by", source: "Golf le Fleur"}]}];
+      {title: "A Knit By - le FLEUR*", link: "https://golflefleur.com/blogs/catalog/a-knit-by", source: "Golf le Fleur"},
+      {title: "Knitwear collection", link: "https://golflefleur.com/collections/knit", source: "Golf le Fleur"},
+      {title: "Le Fleur polo shirt", link: "https://golflefleur.com/products/polo", source: "Golf le Fleur"}]}];
     return null;
   };
   const w = monde((url, p, o) => special(url) || base(url, p, o));
@@ -611,6 +615,8 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   const orig = rec.resultats.filter(r => r.original).map(r => r.url);
   assert.strictEqual(orig.join(), "https://golflefleur.com/blogs/catalog/a-knit-by", "seul le lookbook est l'original : " + orig);
   assert.ok(rec.resultats.find(r => /golflefleur/.test(r.url)).garder, "jamais ecarte");
+  assert.ok(!rec.resultats.find(r => /collections\/knit/.test(r.url)).garder, "page de liste retiree");
+  assert.ok(!rec.resultats.find(r => /products\/polo/.test(r.url)).garder, "autre modele de la marque (recherche ciblee) retire");
   const gq = rec.resultats.find(r => /gq\.com/.test(r.url));
   assert.ok(gq && !gq.garder && !gq.original && gq.presse, "photo de presse sans prix retiree");
   const v = w.ctx.handle({key: "k", fn: "verifier", args: [rec.id]}).result;
