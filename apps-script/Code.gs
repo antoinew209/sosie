@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 vision-rapide';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 journal';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -72,8 +72,27 @@ function handle(body) {
     var args = Array.isArray(body.args) ? body.args : body.args && typeof body.args === 'object' ? [body.args] : [];
     return {result: fn.apply(null, args)};
   } catch (err) {
+    console.log('[sosie] ERREUR ' + body.fn + ' : ' + String(err && err.stack || err).slice(0, 500));
     return {error: String(err && err.message || err)};
   }
+}
+// Resume d'une recherche dans le journal du serveur (Cloud Logging, lu avec `clasp logs`) : ce que l'IA a
+// compris, ce que chaque source a renvoye, et chaque article trouve, garde ou ecarte.
+function journalRecherche_(rec) {
+  try {
+    var p = rec.produit || {};
+    console.log('[sosie] RECHERCHE ' + JSON.stringify({
+      version: VERSION, id: rec.id, vide: !!rec.vide,
+      produit: {nom: p.nom, marque: p.marque, categorie: p.categorie, couleur: p.couleur, coupe: p.coupe, genre: p.genre,
+        prix: p.prix, requete: p.requete, image: !!p.image, site: hote_(p.url), lecture: p.lecture, budget: p.budget || 0},
+      sources: rec.sources, notes: rec.notes, appels: rec.diag, chrono: rec.chrono,
+      articles: (rec.resultats || []).map(function (c) {
+        return [c.origine, hote_(c.url), c.marque || c.marchand, c.prix || '?', c.garder ? 'garde' : 'ECARTE',
+          c.original ? 'ORIGINAL' : '', c.nonNote ? 'non-note' : 's' + c.similarite, (c.titre || '').slice(0, 70),
+          (c.raison || '').slice(0, 90)].join(' | ');
+      })
+    }));
+  } catch (e) {}
 }
 
 // Chronometre par etape (ms), renvoye a l'app pour savoir ce qui est lent.
@@ -266,6 +285,9 @@ function analyser_(e) {
   var o = produitPropre_(p, infos, url);
   o.chrono = CHRONO_;
   if (lecture) { lecture.methode = lu ? 'page' : methode; o.lecture = lecture; }
+  console.log('[sosie] ANALYSE ' + JSON.stringify({texte: texte, site: hote_(url), photo: !!photo, contexte: !!contexte,
+    modele: r && r.modele, nom: o.nom, categorie: o.categorie, couleur: o.couleur, coupe: o.coupe, requete: o.requete,
+    image: !!o.image, details: o.details}));
   return o;
 }
 
@@ -725,9 +747,11 @@ function classer_(produit, recolte, db) {
   db = db || loadDb();
   var cands = (recolte.candidats || []).slice().sort(function (a, b) { return (a.assoupli || 0) - (b.assoupli || 0); }).slice(0, CANDIDATS_MAX);
   if (!cands.length) { // rien trouve : on l'explique, sans l'enregistrer dans l'historique
-    return {id: '', vide: true, date: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm"), produit: produit,
+    var vide = {id: '', vide: true, date: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm"), produit: produit,
       resultats: [], conseil: '', sources: recolte.sources || [], notes: recolte.notes || [], aVerifier: 0, chrono: CHRONO_,
       version: VERSION, diag: DIAG_};
+    journalRecherche_(vide);
+    return vide;
   }
   var liste = cands.map(function (c, i) {
     return i + '. ' + c.titre + ' | site: ' + (c.marchand || hote_(c.url)) + ' | prix: ' + (c.prix ? c.prix + ' ' + c.devise : 'inconnu') +
@@ -798,6 +822,7 @@ function classer_(produit, recolte, db) {
     d.recherches = d.recherches.slice(0, HISTORIQUE_MAX);
   });
   chrono_('drive', tw);
+  journalRecherche_(rec);
   return rec;
 }
 
