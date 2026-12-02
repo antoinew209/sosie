@@ -630,8 +630,13 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
   const base = routeurBase();
   const pageBrave = {web: {results: [
     {title: "Ballerines <strong>homme</strong> cuir verni", url: "https://www.boutique.fr/ballerines", profile: {name: "Boutique"}, thumbnail: {src: "https://img/b.jpg"}},
-    {title: "Pin", url: "https://www.pinterest.fr/pin/1"}]}};
-  const routeur = (url, p) => /api\.search\.brave\.com/.test(url) ? [200, pageBrave]
+    {title: "Pin", url: "https://www.pinterest.fr/pin/1"},
+    {title: "Mocassins homme verni", url: "https://shop2.fr/products/moc", profile: {name: "Shop2"}}]}};
+  const imagesBrave = {results: [{title: "Mocassins homme verni", url: "https://shop2.fr/products/moc", source: "shop2.fr", thumbnail: {src: "https://img/m.jpg"}},
+    {title: "Derbies homme vernies", url: "https://shop3.fr/p/derby", source: "shop3.fr", thumbnail: {src: "https://img/d.jpg"}},
+    {title: "Pin", url: "https://www.pinterest.fr/pin/2", thumbnail: {src: "https://img/p.jpg"}}]};
+  const routeur = (url, p) => /api\.search\.brave\.com\/res\/v1\/images/.test(url) ? [200, imagesBrave]
+    : /api\.search\.brave\.com/.test(url) ? [200, pageBrave]
     : /serpapi\.com\/account/.test(url) ? [200, {total_searches_left: 0}] : base(url, p);
   const w = monde(routeur);
   w.props.BRAVE_API_KEY = "b";
@@ -644,6 +649,10 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
   const b = rec.resultats.find(r => /boutique\.fr/.test(r.url));
   assert.ok(b && b.titre === "Ballerines homme cuir verni" && b.origine === "brave" && b.image, JSON.stringify(b));
   assert.ok(!rec.resultats.some(r => /pinterest/.test(r.url)), "Pinterest filtre");
+  assert.ok(/\/images\/search/.test(appelsB[1].url), "2e requete Brave = images");
+  const moc = rec.resultats.find(r => /shop2/.test(r.url)), der = rec.resultats.find(r => /shop3/.test(r.url));
+  assert.ok(moc && moc.image === "https://img/m.jpg", "photo completee par la recherche d'images " + JSON.stringify(moc));
+  assert.ok(der && der.image === "https://img/d.jpg", "fiche trouvee par images");
   const cle = Object.keys(w.props).find(k => /^BRAVE_N_/.test(k));
   assert.strictEqual(w.props[cle], "2");
   w.props[cle] = String(w.ctx.BRAVE_MOIS_MAX);

@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 relais brave';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 brave images';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -546,7 +546,8 @@ function chercher_(produit, photo, db, entiere) {
       // complement : 1 requete ; relais (SerpApi vide) : requete + 2e requete (titres) + recherche de la marque
       var qb = [{q: produit.requete}];
       if (!serpActif) {
-        if (rq2) qb.push({q: rq2});
+        // 03/12 : la 2e requete passe par la recherche d'images Brave : des fiches avec photo (les pages web en ont peu)
+        qb.push({q: rq2 || produit.requete, images: true});
         if (id && !dejaLa) qb.push({q: paramsMarque_(produit, id, pays).q, marque: true});
       }
       // 03/12 : sans le genre, Brave renvoyait des pulls femme pour un pull homme
@@ -554,15 +555,16 @@ function chercher_(produit, photo, db, entiere) {
       qb.forEach(function (x) { if (gb && x.q && !new RegExp('\\b' + gb + '\\b', 'i').test(norm_(x.q))) x.q += ' ' + gb; });
       qb = qb.filter(function (x) { return x.q; }).slice(0, Math.max(0, brave.reste));
       if (qb.length) {
-        var tb = Date.now(), rb = braveLot_(brave.cle, qb.map(function (x) { return x.q; }), pays);
+        var tb = Date.now(), rb = braveLot_(brave.cle, qb, pays);
         chrono_('brave', tb);
         rb.forEach(function (r, i) {
           if (r.erreur) { notes.push('Brave : ' + r.erreur); return; }
-          var lb = lireBrave_(r.o);
+          var lb = qb[i].images ? lireBraveImages_(r.o) : lireBrave_(r.o);
           if (qb[i].marque) lb.forEach(function (c) { c.marqueCible = true; });
           cands = cands.concat(lb);
-          sources.push('Brave « ' + qb[i].q + ' » (' + lb.length + ')');
+          sources.push('Brave ' + (qb[i].images ? 'images ' : '') + '« ' + qb[i].q + ' » (' + lb.length + ')');
         });
+        completerPhotos_(cands);
       } else notes.push('Brave : plafond mensuel atteint (' + BRAVE_MOIS_MAX + ' requêtes, pour rester dans le crédit gratuit).');
     }
     // 02/12 : une photo de star reprise par 18 magazines remplissait le classement ; elles ont servi a trouver
@@ -657,16 +659,17 @@ function braveLot_(cle, requetes, pays) {
   sp.setProperty(k, String(Number(sp.getProperty(k) || 0) + requetes.length)); // compte avant l'appel : jamais au-dela
   var reps;
   try {
-    reps = UrlFetchApp.fetchAll(requetes.map(function (q) {
-      return {url: 'https://api.search.brave.com/res/v1/web/search?q=' + encodeURIComponent(q) + '&country=' +
-        String(pays || 'fr').toUpperCase() + '&search_lang=fr&count=20&safesearch=moderate&result_filter=web',
+    reps = UrlFetchApp.fetchAll(requetes.map(function (r) {
+      var q = typeof r === 'string' ? r : r.q, pa = '?q=' + encodeURIComponent(q) + '&country=' + String(pays || 'fr').toUpperCase() + '&search_lang=fr';
+      return {url: r.images ? 'https://api.search.brave.com/res/v1/images/search' + pa + '&count=40&safesearch=strict'
+        : 'https://api.search.brave.com/res/v1/web/search' + pa + '&count=20&safesearch=moderate&result_filter=web',
         headers: {'X-Subscription-Token': cle, 'Accept': 'application/json'}, muteHttpExceptions: true};
     }));
   } catch (e) { return requetes.map(function () { return {erreur: String(e.message || e).slice(0, 120)}; }); }
   return reps.map(function (r) {
     var code = r.getResponseCode(), o = {};
     try { o = JSON.parse(r.getContentText() || '{}'); } catch (e2) {}
-    DIAG_.push({moteur: 'brave', http: code, nb: ((o.web || {}).results || []).length});
+    DIAG_.push({moteur: 'brave', http: code, nb: ((o.web || {}).results || o.results || []).length});
     if (code !== 200) return {erreur: 'HTTP ' + code + (code === 429 ? ' (limite Brave)' : code === 401 || code === 403 ? ' (cle refusee)' : '')};
     return {o: o};
   });
@@ -677,6 +680,25 @@ function lireBrave_(o) {
     return cand_({titre: String(x.title || '').replace(/<[^>]+>/g, ''), marchand: (x.profile || {}).name || hote_(x.url), url: x.url,
       image: (x.thumbnail || {}).src || (x.thumbnail || {}).original || '', prix: prixTexte_(pr), origine: 'brave'});
   }).filter(function (c) { return c.url && c.titre; });
+}
+// 03/12 : recherche d'images Brave -> fiches avec photo (page d'origine + vignette)
+function lireBraveImages_(o) {
+  var vus = {};
+  return (o.results || []).filter(function (x) {
+    var h = x.url && hote_(x.url);
+    if (!h || HORS_BOUTIQUE.test(h) || vus[cleUrl_(x.url)]) return false;
+    vus[cleUrl_(x.url)] = true;
+    return true;
+  }).slice(0, 20).map(function (x) {
+    return cand_({titre: String(x.title || '').replace(/<[^>]+>/g, ''), marchand: x.source || hote_(x.url), url: x.url,
+      image: (x.thumbnail || {}).src || (x.properties || {}).url || '', origine: 'brave'});
+  }).filter(function (c) { return c.url && c.titre && c.image; });
+}
+// une page web sans vignette reprend celle de la meme page trouvee par la recherche d'images
+function completerPhotos_(cands) {
+  var im = {};
+  cands.forEach(function (c) { if (c.image) im[cleUrl_(c.url)] = c.image; });
+  cands.forEach(function (c) { if (!c.image && im[cleUrl_(c.url)]) c.image = im[cleUrl_(c.url)]; });
 }
 // ---------------------------------------------------------------------------
 // Google Cloud Vision, Web Detection (02/12) : pages qui montrent la meme photo + ce qu'elle reconnait.

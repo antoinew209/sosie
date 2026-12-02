@@ -966,7 +966,9 @@ function liste(rec, filtre, seuil) {
       return (b.garder ? 1 : 0) - (a.garder ? 1 : 0) || b.similarite - a.similarite || a.prix - b.prix;
     });
   }
-  return l;
+  // 03/12 : les cartes sans photo passent apres les autres (ordre garde dans chaque groupe), sauf l'original
+  var avecPhoto = function (r) { return r.original || !!urlSure(r.image); };
+  return l.filter(avecPhoto).concat(l.filter(function (r) { return !avecPhoto(r); }));
 }
 // Luxembourg (choix du 01/12) : magasin sur place (3), livraison sûre (2), livraison probable (1).
 function luNiveau(r) {
