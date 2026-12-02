@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 marque lisible';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 marque lisible 2';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -473,6 +473,7 @@ function chercher_(produit, photo, db, entiere) {
         visionOk = true;
         cands = cands.concat(vw.pages);
         indicesImage = vw.indices;
+        DIAG_.push({visionIndices: vw.indices, visionPages: vw.pages.slice(0, 8).map(function (c) { return hote_(c.url) + ' : ' + String(c.titre).slice(0, 60); })});
         sources.push('Vision photo exacte (' + vw.pages.length + ')');
       }
     }
