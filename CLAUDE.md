@@ -1,0 +1,25 @@
+# Sosie — notes pour Claude
+
+Réponses en français, courtes. Ne lire que les fonctions utiles de `Code.gs` (90 Ko) : `Grep` d'abord.
+
+## Fichiers
+- `index.html` : PWA entière (SEUILS d'affichage, filtres, mode tenue, floutage visages).
+- `apps-script/Code.gs` : backend. `VERSION` à changer à chaque déploiement.
+- `tools/banc.js` : `node tools/banc.js`, tests sans réseau. Doit rester vert.
+- `tools/apercu.js` : aperçu local http://localhost:8765/.
+
+## Déployer (autorisé sans demander)
+```
+cd apps-script && clasp push -f && clasp redeploy AKfycbyjXUAxr4QQlSnfFzsppL2rU_DzT8g4nwcwp9EN2h6nqlFmCZGF99qUWw1tL0AmCbU -d "<version>"
+```
+Puis commit + push de la page. Logs réels : `clasp logs --simplified` (en retard, lignes `[sosie] RECHERCHE / MANCHES`).
+
+## Pipeline `trouver`
+candidats (Lens crop + Lens photo entière `exact_matches` + Shopping + Google ciblé si marque probable) → `dedoublonne_` → `verifierPages_` → `ordonne_` (exacts/marque d'abord) → 48 max → `classer_` (Gemini : similarite, memeArticle, suspect) → `sansDoublons_` (3 originaux max) → magasins LU (Maps).
+
+Original : même marque + `memeArticle` (ou page du site de la marque, similarité ≥ 8) ; sans marque connue, seulement page exacte. `suspect` → jamais original.
+
+## Pièges
+- Patchs Python avec `\` ou `'` JS : script raw-string dans le scratchpad, pas de heredoc.
+- Banc : comparer des tableaux avec `join` (realms différents).
+- Pas de données perso dans git.
