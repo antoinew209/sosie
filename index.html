@@ -1027,7 +1027,13 @@ function rendreResultat() {
       '<button class="link" id="relancer">Relancer la recherche</button></div>';
   }
   html += carteSource(rec.produit, rec.conseil);
-  if (!rec.resultats.length) {
+  var quotaVide = (rec.notes || []).some(function (n) { return /Quota SerpApi/i.test(n); });
+  if (!rec.resultats.length && quotaVide) {
+    // 02/12 : quota SerpApi epuise -> le dire clairement (les conseils photo/description n'y changent rien)
+    html += '<div class="card"><b>Quota de recherche du mois épuisé 🔒</b>' +
+      '<p style="margin:8px 0 0;font-size:0.92rem;line-height:1.5;">Les 250 recherches Google Lens et Shopping gratuites ' +
+      'du mois sont utilisées. Elles reviennent au renouvellement mensuel de SerpApi.</p></div>';
+  } else if (!rec.resultats.length) {
     // rien trouvé : pas une erreur, on explique et on propose quoi essayer
     html += '<div class="card"><b>Aucun dupe trouvé 😕</b>' +
       '<ul style="margin:8px 0 0;padding-left:18px;font-size:0.92rem;line-height:1.5;">' +
