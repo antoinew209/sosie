@@ -615,6 +615,19 @@ test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originau
   assert.strictEqual(r.filter(x => x.original).length, 3);
 });
 
+test("analyse photo : « sans manches » reverifie, retire si le 2e modele voit des manches", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => {
+    if (p.response_format && /a-t-il des manches/.test(t)) return gem(JSON.stringify({manches: "longues"}));
+    if (p.response_format && /ARTICLE|photo/.test(t)) return gem(JSON.stringify(Object.assign({}, PRODUIT_IA, {marque: "",
+      nom: "Pull sans manches col V tresse", categorie: "pull", requete: "pull sans manches col v torsade blanc homme", details: ["Sans manches", "Col V"]})));
+    return null;
+  }}));
+  const o = w.ctx.handle({key: "k", fn: "analyser", args: [{photo: {data: "eA==", type: "image/jpeg"}}]}).result;
+  assert.strictEqual(o.nom, "Pull col V tresse");
+  assert.strictEqual(o.requete, "pull col v torsade blanc homme");
+  assert.strictEqual(o.details.join("|"), "Col V");
+});
+
 test("classement : le modele original vendu ailleurs est garde et marque, jamais ecarte", () => {
   const w = monde(routeurBase({gemini: (p, outils, t) => p.response_format && /Candidats/.test(t)
     ? gem(JSON.stringify({resultats: [

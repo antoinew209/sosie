@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 sans-limite';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 manches';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -283,6 +283,7 @@ function analyser_(e) {
   }
   chrono_('ia', ti);
   var o = produitPropre_(p, infos, url);
+  if (photo && !lu) verifierManches_(o, images);
   o.chrono = CHRONO_;
   if (lecture) { lecture.methode = lu ? 'page' : methode; o.lecture = lecture; }
   console.log('[sosie] ANALYSE ' + JSON.stringify({texte: texte, site: hote_(url), photo: !!photo, contexte: !!contexte,
@@ -291,6 +292,33 @@ function analyser_(e) {
   return o;
 }
 
+// 03/12 : Flash-Lite voit « sans manches » un pull blanc a manches porte par un mannequin noir (bras
+// et manches confondus). Une affirmation « sans manches » sur photo est donc reverifiee par une question
+// ciblee a un modele plus fort ; s'il voit des manches (ou ne repond pas), la mention est retiree.
+var RE_SANS_MANCHES = /\s*\b(sans manches?|sleeveless|d[eé]bardeur)\b/gi;
+var SCHEMA_MANCHES = {type: 'object', properties: {
+  manches: {type: 'string', enum: ['longues', 'courtes', 'aucune', 'incertain'], description: 'Manches du vetement decrit'}},
+  required: ['manches']};
+function verifierManches_(o, images) {
+  var texte = [o.nom, o.requete].concat(o.details || []).join(' ');
+  if (!new RegExp(RE_SANS_MANCHES.source, 'i').test(texte)) return;
+  var t = Date.now(), manches = 'incertain';
+  try {
+    var r = appelIA_({modeles: ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], images: images, schema: SCHEMA_MANCHES,
+      max: 300, systeme: 'Tu regardes une photo de mode avec attention.',
+      texte: 'Le vetement « ' + o.nom + ' » (' + (o.couleur || '') + ') sur la photo : a-t-il des manches ? Regarde les bras : ' +
+        'un tissu de la couleur du vetement qui couvre le bras = des manches, meme si la peau de la personne est foncee ' +
+        'ou claire. « aucune » seulement si les epaules et les bras sont nus ou couverts par un AUTRE vetement.'});
+    manches = (r.json || {}).manches || 'incertain';
+  } catch (e) {}
+  chrono_('manches', t);
+  console.log('[sosie] MANCHES ' + manches + ' pour « ' + o.nom + ' »');
+  if (manches === 'aucune') return;
+  var net = function (v) { return String(v || '').replace(RE_SANS_MANCHES, '').replace(/\s+/g, ' ').trim(); };
+  o.nom = net(o.nom) || o.categorie || 'Article';
+  o.requete = net(o.requete) || [o.categorie, o.couleur].filter(Boolean).join(' ');
+  o.details = (o.details || []).map(net).filter(String);
+}
 function imageIa_(u) {
   u = urlPropre_(u);
   return u && !/\s/.test(u) && !/\.(html?|php)(\?|$)/i.test(u) ? u : '';
