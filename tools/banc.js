@@ -577,7 +577,8 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
       const lignes = t.split("\n").filter(l => /^\d+\. /.test(l));
       return gem(JSON.stringify({resultats: lignes.map((l, i) => /golf le fleur/i.test(l)
         ? {i, marque: "Golf le Fleur", garder: false, memeArticle: false, similarite: 9, qualite: 7, qualiteConnue: false, raison: "lookbook", livreLu: "inconnu"}
-        : /vogue|gq/i.test(l) ? {i, marque: "", garder: false, memeArticle: false, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non"}
+        : /vogue/i.test(l) ? {i, marque: "", garder: false, memeArticle: false, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non"}
+        : /gq/i.test(l) ? {i, marque: "Golf le Fleur", garder: true, memeArticle: true, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non", presse: true}
         : {i, marque: "Fred Perry", garder: true, memeArticle: true, similarite: 9, qualite: 6, qualiteConnue: false, raison: "cricket", livreLu: "oui"}), conseil: ""}));
     }
     return null;
@@ -602,6 +603,8 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   const orig = rec.resultats.filter(r => r.original).map(r => r.url);
   assert.strictEqual(orig.join(), "https://golflefleur.com/blogs/catalog/a-knit-by", "seul le lookbook est l'original : " + orig);
   assert.ok(rec.resultats.find(r => /golflefleur/.test(r.url)).garder, "jamais ecarte");
+  const gq = rec.resultats.find(r => /gq\.com/.test(r.url));
+  assert.ok(gq && !gq.garder && !gq.original && gq.presse, "photo de presse sans prix retiree");
 });
 
 test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originaux max", () => {

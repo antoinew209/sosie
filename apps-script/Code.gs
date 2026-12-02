@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 photo unique';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 sans presse';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -870,9 +870,10 @@ var SCHEMA_CLASSEMENT = {
         qualiteConnue: {type: 'boolean', description: 'true si la composition est connue, false si la note repose sur la marque seule'},
         raison: {type: 'string', description: 'Une phrase de 15 mots au plus : ce qui ressemble, ce qui differe, la qualite'},
         livreLu: {type: 'string', enum: ['oui', 'non', 'inconnu'], description: 'Le site marchand livre-t-il au Grand-Duche de Luxembourg ? oui seulement si tu en es sur, inconnu dans le doute'},
-        suspect: {type: 'boolean', description: 'true si la boutique semble frauduleuse : site sans rapport avec la mode (immobilier, informatique...), titre spam (« HOT ! », melange de langues, numero de reference, nom de celebrite), prix de marque irrealiste'}
+        suspect: {type: 'boolean', description: 'true si la boutique semble frauduleuse : site sans rapport avec la mode (immobilier, informatique...), titre spam (« HOT ! », melange de langues, numero de reference, nom de celebrite), prix de marque irrealiste'},
+        presse: {type: 'boolean', description: 'true si la page n\'est pas une boutique mais un article de presse, de blog ou de photos de celebrite (look de star, paparazzi) ; false pour une boutique ou le site de la marque'}
       },
-      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu', 'suspect']
+      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu', 'suspect', 'presse']
     }},
     conseil: {type: 'string', description: 'Deux phrases : a quoi juger la qualite de ce type d\'article'}
   },
@@ -929,6 +930,8 @@ function classer_(produit, recolte, db) {
     if (!o.original && n.memeArticle && n.similarite != null) n.similarite = Math.min(n.similarite, 9);
     // 03/12 : faux sites qui reprennent la photo (« DRIES VAN NOTEN ニット Tyler, The Creator » sur immobiliaresabina.it)
     if (n.suspect) { o.original = false; o.suspect = true; }
+    // 02/12 (demande du user) : article de presse / photo de celebrite sans prix ni boutique -> retire
+    if (n.presse && !(c.prix > 0) && !memeMarque_(refMarque || o.marque, siteMarque)) { o.original = false; o.presse = true; n.garder = false; }
     o.garder = !n.suspect && (n.garder !== false || o.original);
     o.similarite = o.original ? 10 : n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
     o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);
