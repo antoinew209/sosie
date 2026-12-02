@@ -312,11 +312,20 @@ test("trouver : Lens + Shopping en parallele, Maps en parallele, 1 seul appel Ge
   assert.strictEqual(w.appels.filter(a => /account\.json/.test(a.url)).length, 1, "Account API lue une seule fois");
 });
 
+test("ordre du classement : photo exacte d'abord, puis Lens et Shopping alternes", () => {
+  const w = monde(routeurBase());
+  const o = w.ctx.ordonne_([{origine: "lens", titre: "l1"}, {origine: "lens", titre: "l2"}, {origine: "shopping", titre: "s1"},
+    {origine: "shopping", titre: "s2", assoupli: 1}, {origine: "lens", titre: "e1", exact: true}]).map(c => c.titre);
+  assert.strictEqual(o.join(","), "e1,l1,s1,l2,s2");
+});
+
 test("verifier : prix des pages lus APRES l'affichage, enregistres, chronometre", () => {
   const base = routeurBase();
   const w = monde((url, p) => {
     if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
       {title: "Asos Design jean droit", link: "https://www.asos.com/fr/jean/123", source: "ASOS"},
+      // 3e place du classement = ecartee par le faux Gemini (Lens et Shopping alternent depuis le 03/12)
+      {title: "Mango jean droit", link: "https://shop.mango.com/fr/jean/9", source: "Mango"},
       {title: "Arket jean droit", link: "https://www.arket.com/fr/p1", source: "Arket"}]}];
     if (url.indexOf("arket.com") >= 0) return [200, '<script type="application/ld+json">{"@type":"Product","name":"Jean","offers":{"price":"59","priceCurrency":"EUR"}}</script>'];
     return base(url, p);
