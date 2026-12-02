@@ -723,7 +723,7 @@ test("veille : plus aucun modele Gemini ne repond -> alerte", () => {
 
 test("limite de recherches par jour", () => {
   const w = monde(routeurBase());
-  w.props.RECHERCHES_JOUR = "2026-12-01|25";
+  w.props.RECHERCHES_JOUR = "2026-12-01|" + w.ctx.RECHERCHES_MAX_JOUR;
   assert.ok(/limite/.test(w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean"}]}).error));
 });
 
