@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 brave';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 brave 450';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -602,9 +602,10 @@ function consommeSerp_(n) {
 }
 // ---------------------------------------------------------------------------
 // Brave Search API (02/12) : 5 $ de credit offert par mois (~1000 requetes), carte du user au-dela.
-// Plafond ici a 900 par mois civil pour ne jamais payer. Cle BRAVE_API_KEY (proprietes du script).
+// Cle BRAVE_API_KEY (proprietes du script). Le mois de facturation Brave ne suit pas le mois civil : 450 par
+// mois civil -> 900 au plus sur n'importe quel cycle Brave (a cheval sur 2 mois civils), soit 4,50 $ < 5 $ offerts.
 // ---------------------------------------------------------------------------
-var BRAVE_MOIS_MAX = 900;
+var BRAVE_MOIS_MAX = 450;
 function moisBrave_() { return 'BRAVE_N_' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM'); }
 function braveDispo_() {
   var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('BRAVE_API_KEY');
