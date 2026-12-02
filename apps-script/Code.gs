@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 presse illisible';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 ia rapide';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -40,7 +40,9 @@ var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert fer
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
 
 // Gemini 3.x : gratuits, sans recherche Google. Le plus rapide d'abord, les autres en secours.
-var GEMINI_MODELES = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite'];
+var GEMINI_MODELES = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+var DEBUT_ = Date.now();                // debut de l'execution (globales relues a chaque appel)
+var IA_REESSAI_MAX_MS = 90000;          // pas de 2e tournee de modeles apres 90 s d'execution
 // Recherche Google par Gemini : aucun modele gratuit sur cette cle (01/12/2026, voir en-tete). La
 // veille place ici un modele Gemini 3 (propriete RECHERCHE_G3) le jour ou Google l'ouvre.
 var LU_MAPS_MAX = 3;                   // enseignes inconnues verifiees sur Google Maps par recherche
@@ -221,7 +223,8 @@ var SYS_ANALYSE = 'Tu es un acheteur mode expert. On te donne un vetement ou acc
 // Photos : modele plus fiable en vision d'abord (Flash-Lite a decrit « sans manches » un pull a manches, 02/12)
 // 03/12 : 3.8 Flash en tete rendait l'analyse photo trop longue (> 2 min, saturation) -> modele rapide d'abord,
 // avec une reflexion « low » au lieu de « minimal » ; les modeles lourds seulement en secours.
-var GEMINI_VISION = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+// 02/12 : 3.1-flash-lite retire partout (40 a 78 s par appel sous surcharge : recherche de 251 s)
+var GEMINI_VISION = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
 
 function analyser_(e) {
   CHRONO_ = {};
@@ -917,9 +920,15 @@ function classer_(produit, recolte, db) {
       (c.raisonIa ? ' | ' + c.raisonIa : '') + (c.exact ? ' | cette page montre EXACTEMENT la meme photo que la reference' : '');
   }).join('\n');
   var tc = Date.now();
-  var r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
-    texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + liste +
-      '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'});
+  var r;
+  try {
+    r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
+      texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + liste +
+        '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'});
+  } catch (e) { // 02/12 : IA surchargee -> articles gardes non notes, plutot qu'une recherche en echec
+    console.log('[sosie] classement IA en echec : ' + e.message);
+    r = {json: {}, modele: 'aucun (' + String(e.message).slice(0, 80) + ')'};
+  }
   chrono_('classement', tc);
   var notes = {};
   ((r.json || {}).resultats || []).forEach(function (x) { if (x && x.i >= 0 && x.i < cands.length) notes[x.i] = x; });
@@ -1337,7 +1346,7 @@ function appelIA_(o) {
       }
       return out;
     }
-    if (!sature) break;
+    if (!sature || Date.now() - DEBUT_ > IA_REESSAI_MAX_MS) break;
   }
   throw new Error((sature ? 'service IA surcharge, reessaie dans un instant'
     : quota ? 'quota gratuit de l\'IA atteint, reessaie plus tard' : 'aucun modele IA n\'a repondu') + ' (' + trace.join(', ') + ')');
