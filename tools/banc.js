@@ -721,10 +721,10 @@ test("veille : plus aucun modele Gemini ne repond -> alerte", () => {
   assert.ok(e.veille.alertes.some(a => /Aucun modele Gemini/.test(a)), JSON.stringify(e.veille.alertes));
 });
 
-test("limite de recherches par jour", () => {
+test("pas de limite quotidienne (0)", () => {
   const w = monde(routeurBase());
-  w.props.RECHERCHES_JOUR = "2026-12-01|" + w.ctx.RECHERCHES_MAX_JOUR;
-  assert.ok(/limite/.test(w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean"}]}).error));
+  w.props.RECHERCHES_JOUR = "2026-12-01|500";
+  assert.ok(!/limite/.test(w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean"}]}).error || ""));
 });
 
 test("infosPage_ : ProductGroup, lowPrice, rupture", () => {

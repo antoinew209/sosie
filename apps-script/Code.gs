@@ -24,12 +24,12 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 limite-60';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 sans-limite';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
 var HISTORIQUE_MAX = 40;
-var RECHERCHES_MAX_JOUR = 60;          // garde-fou Gemini (03/12 : 25 atteint en une matinee de tests ; SerpApi a son propre garde-fou mensuel)
+var RECHERCHES_MAX_JOUR = 0;           // 0 = pas de limite (demande du user 03/12) ; SerpApi garde son garde-fou mensuel
 var SERP_PAR_RECHERCHE = 2;            // Lens + Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
@@ -1487,7 +1487,7 @@ function compteJour_(incremente) {
   var jour = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), c = String(sp.getProperty('RECHERCHES_JOUR') || '').split('|');
   var n = c[0] === jour ? Number(c[1]) || 0 : 0;
   if (!incremente) return n;
-  if (n >= RECHERCHES_MAX_JOUR) throw new Error('limite de ' + RECHERCHES_MAX_JOUR + ' recherches par jour atteinte');
+  if (RECHERCHES_MAX_JOUR && n >= RECHERCHES_MAX_JOUR) throw new Error('limite de ' + RECHERCHES_MAX_JOUR + ' recherches par jour atteinte');
   sp.setProperty('RECHERCHES_JOUR', jour + '|' + (n + 1));
   return n + 1;
 }
