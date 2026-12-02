@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-02 diag';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-02 tenue';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -122,7 +122,9 @@ var FUNCTIONS = {
   },
   veille: function () { veille_(); return etat_(); },
   testerSources: function () { return testerSources_(); },
-  veilleVue: function () { avecDb_(function (db) { if (db.veille) db.veille.vue = true; }); return etat_(); }
+  veilleVue: function () { avecDb_(function (db) { if (db.veille) db.veille.vue = true; }); return etat_(); },
+  // mode tenue : les pieces d'une photo (vetements, chaussures, sacs, accessoires) avec leur cadre
+  detecter: function (photo) { return detecter_(photo); }
 };
 
 // Bouton « Tester les sources » : un vrai appel Google Shopping (1 credit) et Gemini, resultat brut.
@@ -133,7 +135,7 @@ function testerSources_() {
   if (!cle) l.push('SerpApi : pas de cle SERPAPI_KEY dans les proprietes du script');
   else {
     l.push('SerpApi, requetes restantes ce mois : ' + majQuotaSerp_(cle));
-    var r = serpLot_(cle, [{engine: 'google_shopping', q: 'pull femme', gl: 'fr', hl: 'fr', google_domain: 'google.fr'}])[0];
+    var r = serpLot_(cle, [{engine: 'google_shopping', q: 'pull femme', gl: 'fr', hl: 'fr'}])[0];
     consommeSerp_(1);
     l.push('Google Shopping « pull femme » : ' + (r.erreur ? 'ERREUR ' + r.erreur : lireShopping_(r.o).length + ' article(s) lus'));
     l.push('Detail : ' + JSON.stringify(DIAG_[0] || {}));
@@ -193,7 +195,8 @@ var SCHEMA_PRODUIT = {
 var SYS_ANALYSE = 'Tu es un acheteur mode expert. On te donne un vetement ou accessoire (fiche produit, photo ou ' +
   'description). Decris-le pour pouvoir lui trouver des equivalents dans d\'autres marques : type exact, coupe, couleur, ' +
   'matiere, details qui comptent pour le style et pour la qualite. N\'invente ni prix ni composition : laisse 0 ou vide ' +
-  'si l\'information n\'est pas donnee. Reponds en francais.';
+  'si l\'information n\'est pas donnee. Si l\'adresse de la page indique un nom de modele ou une couleur, ils sont fiables : ' +
+  'garde exactement cette couleur. Reponds en francais.';
 
 function analyser_(e) {
   CHRONO_ = {};
@@ -204,21 +207,29 @@ function analyser_(e) {
   if (!url && !texte && !photo) throw new Error('colle un lien, ajoute une photo ou decris l\'article');
   compteJour_(true);
 
-  var infos = {}, lu = false;
+  var infos = {}, lu = false, lecture = null;
   if (url) {
     var tp = Date.now(), page = lirePage_(url);
     chrono_('page', tp);
-    if (page.ok) { infos = infosPage_(page.html); lu = infos.texte.length > 200 || !!infos.nom; }
+    if (page.ok) {
+      infos = infosPage_(page.html);
+      // une page de controle anti-robots repond 200 mais sans fiche produit : on ne la considere pas lue
+      lu = !!(infos.nom || infos.prix || infos.image) || infos.texte.length > 3000;
+    }
+    lecture = {http: page.code, octets: page.html.length, fiche: !!(infos.nom || infos.prix), image: !!infos.image, essais: page.essais};
   }
   var consigne = [];
   if (url) consigne.push('Lien de la fiche produit : ' + url);
+  var indices = indicesUrl_(url);
+  if (indices.length) consigne.push('Mots de l\'adresse de la page (fiables : nom du modele, couleur exacte) : ' +
+    indices.map(function (m) { return '« ' + m + ' »'; }).join(', ') + '.');
   if (infos.nom) consigne.push('Donnees structurees de la page : ' + JSON.stringify({nom: infos.nom, marque: infos.marque,
     prix: infos.prix, devise: infos.devise, matiere: infos.matiere, description: infos.description}));
   if (lu) consigne.push('Texte de la page (extrait) :\n' + infos.texte.slice(0, 9000));
   if (texte) consigne.push('Precisions de l\'utilisateur : ' + texte);
   if (photo) consigne.push('Une photo de l\'article est jointe.');
 
-  var r, p, ti = Date.now();
+  var r, p, ti = Date.now(), methode = 'gemini';
   if (url && !lu) {
     // page fermee aux robots : Gemini la lit avec son outil de lecture d'URL (gratuit)
     try {
@@ -226,8 +237,10 @@ function analyser_(e) {
         texte: consigne.join('\n\n') + '\n\nLis la page du lien puis reponds UNIQUEMENT avec un objet JSON de la forme ' +
           JSON.stringify(Object.assign(exempleSchema_(SCHEMA_PRODUIT), {image: 'URL complete de la photo principale du produit si la page la donne, sinon vide'})) + '.'});
       p = jsonLibre_(r.texte);
+      if (p) methode = 'gemini-url';
     } catch (err) { p = null; }
-    if (!p && !texte && !photo) throw new Error('le site refuse la lecture de sa page : ajoute une capture d\'ecran ou une description');
+    // sans page ni texte ni photo, les mots de l'adresse suffisent souvent (« pull joseph marron glace »)
+    if (!p && !texte && !photo && !indices.length) throw new Error('le site refuse la lecture de sa page : ajoute une capture d\'ecran ou une description');
   }
   if (!p) {
     r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_ANALYSE, image: photo, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
@@ -236,6 +249,7 @@ function analyser_(e) {
   chrono_('ia', ti);
   var o = produitPropre_(p, infos, url);
   o.chrono = CHRONO_;
+  if (lecture) { lecture.methode = lu ? 'page' : methode; o.lecture = lecture; }
   return o;
 }
 
@@ -268,6 +282,47 @@ function produitPropre_(p, infos, url) {
     o.requete = o.requete.replace(new RegExp(echappeRe_(o.marque), 'ig'), '').replace(/\s+/g, ' ').trim();
   }
   return o;
+}
+
+// ---------------------------------------------------------------------------
+// Mode tenue (02/12) : Gemini repere chaque piece d'une photo et son cadre ; l'app decoupe la photo
+// et lance une recherche par piece cochee. Gratuit (Gemini), ne compte pas dans les recherches du jour.
+// ---------------------------------------------------------------------------
+var PIECES_MAX = 6;
+var SCHEMA_PIECES = {
+  type: 'object',
+  properties: {pieces: {type: 'array', items: {
+    type: 'object',
+    properties: {
+      nom: {type: 'string', description: 'Nom court en francais avec la couleur, ex. « veste en jean bleu clair », « sac cabas en cuir camel »'},
+      categorie: {type: 'string', description: 'Type : veste, manteau, pull, chemise, t-shirt, robe, jupe, pantalon, jean, short, chaussures, baskets, bottes, sac, ceinture, lunettes, bijou, chapeau, echarpe...'},
+      box_2d: {type: 'array', items: {type: 'integer'}, description: 'Cadre de la piece : [ymin, xmin, ymax, xmax] de 0 a 1000'}
+    },
+    required: ['nom', 'categorie', 'box_2d']
+  }}},
+  required: ['pieces']
+};
+function detecter_(photo) {
+  photo = photoPropre_(photo);
+  if (!photo) throw new Error('ajoute une photo');
+  CHRONO_ = {};
+  var t = Date.now();
+  var r = appelIA_({modeles: GEMINI_MODELES, image: photo, schema: SCHEMA_PIECES, max: 3000,
+    systeme: 'Tu reperes les pieces de mode portees ou visibles sur une photo.',
+    texte: 'Liste chaque piece de mode bien visible : vetements, chaussures, sacs et accessoires (ceinture, lunettes, ' +
+      'bijoux, chapeau, echarpe, montre). Une ligne par piece (les deux chaussures = une piece). Ignore les pieces ' +
+      'coupees ou trop petites pour etre reconnues. Pour chacune, donne son cadre box_2d [ymin, xmin, ymax, xmax] ' +
+      'normalise de 0 a 1000. Au plus ' + PIECES_MAX + ' pieces, les plus visibles d\'abord.'});
+  chrono_('detection', t);
+  var pieces = ((r.json || {}).pieces || []).map(function (p) {
+    var b = (Array.isArray(p.box_2d) ? p.box_2d : []).map(function (v) { return borne_(v, 0, 1000); });
+    if (b.length !== 4) return null;
+    var y0 = Math.min(b[0], b[2]), y1 = Math.max(b[0], b[2]), x0 = Math.min(b[1], b[3]), x1 = Math.max(b[1], b[3]);
+    if ((y1 - y0) * (x1 - x0) < 1500) return null; // moins de 0,15 % de l'image : illisible
+    return {nom: String(p.nom || p.categorie || 'piece').slice(0, 80), categorie: String(p.categorie || '').slice(0, 40),
+      box: [y0, x0, y1, x1]};
+  }).filter(Boolean).slice(0, PIECES_MAX);
+  return {pieces: pieces, chrono: CHRONO_};
 }
 
 // ---------------------------------------------------------------------------
@@ -387,6 +442,13 @@ function serpLot_(cle, listeParams) {
       var o = lireSerp_(r);
       d.cles = Object.keys(o).filter(function (k) { return /result|error|information/.test(k); }).join(',');
       if (o.error) d.messageGoogle = String(o.error).slice(0, 120);
+      var premier = (o.shopping_results || o.visual_matches || o.local_results || [])[0];
+      if (premier) {
+        d.nb = (o.shopping_results || o.visual_matches || o.local_results).length;
+        d.champs = Object.keys(premier).join(',');
+        d.exempleLien = String(premier.product_link || premier.link || '').slice(0, 140);
+        d.lienAccepte = !!urlPropre_(premier.product_link || premier.link);
+      }
       DIAG_.push(d);
       return {o: o};
     } catch (err) { d.erreur = err.message; DIAG_.push(d); return {erreur: err.message}; }
@@ -416,7 +478,7 @@ function lireLens_(o) {
 }
 function paramsShopping_(produit, pays) {
   var q = (produit.requete + (produit.genre === 'femme' || produit.genre === 'homme' ? ' ' + produit.genre : '')).trim();
-  var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', google_domain: 'google.' + pays};
+  var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr'};
   if (produit.prix > 0 && produit.devise === 'EUR') params.max_price = Math.ceil(produit.prix * 1.05);
   return params;
 }
@@ -432,7 +494,7 @@ function paliersShopping_(produit, pays) {
     var k = norm_(q) + '|' + (plafond || '');
     if (!q || vus[k]) return;
     vus[k] = true;
-    var p = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', google_domain: 'google.' + pays};
+    var p = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr'};
     if (plafond) p.max_price = plafond;
     out.push({params: p});
   };
@@ -448,10 +510,23 @@ function lireShopping_(o) {
   (o.categorized_shopping_results || []).forEach(function (c) { tous = tous.concat(c.shopping_results || []); });
   return tous.slice(0, 30).map(function (m) {
     var occasion = JSON.stringify(m.extensions || []).match(/occasion|reconditionn|second/i) || m.second_hand_condition;
-    return cand_({titre: m.title, marchand: m.source, url: m.link || m.product_link, image: m.thumbnail,
-      prix: m.extracted_price, devise: 'EUR', origine: 'shopping', prixVerifie: m.extracted_price > 0,
+    var prix = Number(m.extracted_price) > 0 ? Number(m.extracted_price) : prixTexte_(m.price);
+    return cand_({titre: m.title, marchand: m.source, url: lienShopping_(m), image: m.thumbnail || m.serpapi_thumbnail,
+      prix: prix, devise: 'EUR', origine: 'shopping', prixVerifie: prix > 0,
       note: occasion ? 'occasion' : '', avis: m.rating ? m.rating + '/5 (' + (m.reviews || 0) + ' avis)' : ''});
   }).filter(function (c) { return c.url && c.titre; });
+}
+// Depuis la nouvelle mise en page Google (constate le 02/12/2026 : 0 article lu sur une reponse
+// pleine), les produits n'ont plus forcement de lien direct : on se rabat sur la fiche Google, puis
+// sur une recherche Google Shopping « titre + boutique ».
+function lienShopping_(m) {
+  if (m.link || m.product_link) return m.link || m.product_link;
+  if (!m.title) return '';
+  return 'https://www.google.com/search?tbm=shop&q=' + encodeURIComponent(m.title + (m.source ? ' ' + m.source : ''));
+}
+function prixTexte_(t) {
+  var m = String(t || '').replace(/\s/g, '').match(/(\d+(?:[.,]\d{1,2})?)/);
+  return m ? Number(m[1].replace(',', '.')) : 0;
 }
 
 var SYS_RECHERCHE = 'Tu es un chasseur de bonnes affaires mode pour une personne qui vit au Luxembourg. Tu cherches sur ' +
@@ -486,11 +561,23 @@ function cand_(o) {
     raisonIa: s(o.raisonIa, 200), note: s(o.note, 40), avis: s(o.avis, 40), enStock: o.enStock !== false
   };
 }
+// Cle d'un lien pour reperer les doublons. Bug du 02/12 : on coupait tout apres le « ? », or tous les
+// liens Google Shopping sont « google.com/search?... » -> 90 articles reduits a 1. On garde la requete,
+// sans les parametres de suivi publicitaire.
+function cleUrl_(u) {
+  u = String(u || '').split('#')[0];
+  var i = u.indexOf('?');
+  if (i < 0) return u.replace(/\/$/, '');
+  var garde = u.slice(i + 1).split('&').filter(function (p) {
+    return p && !/^(utm_[a-z]+|srsltid|gclid|gbraid|wbraid|fbclid|_ga|mc_[a-z]+|ref|referrer)=/i.test(p);
+  });
+  return u.slice(0, i).replace(/\/$/, '') + (garde.length ? '?' + garde.join('&') : '');
+}
 function dedoublonne_(cands, produit) {
   var vus = {}, out = [], hoteDepart = hote_(produit.url);
   cands.forEach(function (c) {
     if (hoteDepart && hote_(c.url) === hoteDepart && produit.url && c.url.split('?')[0] === produit.url.split('?')[0]) return;
-    var k1 = c.url.split('#')[0].replace(/\?.*$/, ''), k2 = norm_(c.marchand || hote_(c.url)) + '|' + norm_(c.titre).slice(0, 50);
+    var k1 = cleUrl_(c.url), k2 = norm_(c.marchand || hote_(c.url)) + '|' + norm_(c.titre).slice(0, 50);
     if (vus[k1] || vus[k2]) return;
     vus[k1] = vus[k2] = true;
     out.push(c);
@@ -580,7 +667,7 @@ var SCHEMA_CLASSEMENT = {
       properties: {
         i: {type: 'integer', description: 'Numero du candidat'},
         marque: {type: 'string', description: 'Marque de l\'article (pas le site marchand), vide si inconnue'},
-        garder: {type: 'boolean', description: 'false si autre type d\'article, genre incompatible, accessoire, lot, ou le meme article que la reference'},
+        garder: {type: 'boolean', description: 'false si autre type d\'article que la reference (ex. un pantalon pour une veste, un portefeuille pour un sac), genre incompatible, lot, ou le meme article que la reference'},
         similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle et de style avec la reference'},
         qualite: {type: 'integer', description: '0 a 10 : qualite probable (matiere, fabrication, reputation de la marque)'},
         qualiteConnue: {type: 'boolean', description: 'true si la composition est connue, false si la note repose sur la marque seule'},
@@ -1060,15 +1147,42 @@ function exempleSchema_(s) {
 // ---------------------------------------------------------------------------
 // Pages produit : donnees structurees (JSON-LD schema.org Product, Open Graph) et texte
 // ---------------------------------------------------------------------------
+var UA_BUREAU = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 function lirePage_(url) {
-  try {
-    var rep = UrlFetchApp.fetch(url, {muteHttpExceptions: true, followRedirects: true,
-      headers: {'User-Agent': UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.6'}});
-    var code = rep.getResponseCode();
-    return {ok: code < 400, code: code, html: code < 400 ? String(rep.getContentText() || '').slice(0, 800000) : ''};
-  } catch (err) {
-    return {ok: false, code: -1, html: ''};
+  var essai = function (ua) {
+    try {
+      var rep = UrlFetchApp.fetch(url, {muteHttpExceptions: true, followRedirects: true,
+        headers: {'User-Agent': ua, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.6'}});
+      var code = rep.getResponseCode();
+      return {ok: code < 400, code: code, html: code < 400 ? String(rep.getContentText() || '').slice(0, 1500000) : ''};
+    } catch (err) {
+      return {ok: false, code: -1, html: ''};
+    }
+  };
+  var r = essai(UA);
+  // refus, ou page sans fiche produit (controle anti-robots) : 2e essai en navigateur de bureau
+  if (!r.ok || !/application\/ld\+json|og:image|og:title/i.test(r.html)) {
+    var r2 = essai(UA_BUREAU);
+    r2.essais = 2;
+    if (r2.ok && (!r.ok || r2.html.length > r.html.length)) return r2;
+    r.essais = 2;
   }
+  return r;
+}
+// Nom du modele et couleur dans l'adresse : /fr-fr/product/pull-joseph/marron-glace -> pull joseph, marron glace
+var MOTS_ADRESSE_VIDES = /^(product|products|produit|produits|p|item|items|shop|e-shop|eshop|boutique|collection|collections|catalog|catalogue|article|articles|fr|en|de|lu|be|femme|homme|women|men|w|m)$/i;
+function indicesUrl_(url) {
+  if (!url) return [];
+  var chemin = String(url).replace(/^https?:\/\/[^\/]+/i, '').split(/[?#]/)[0];
+  return chemin.split('/').map(function (seg) {
+    try { seg = decodeURIComponent(seg); } catch (e) {}
+    return seg.replace(/\.(html?|php|aspx?)$/i, '');
+  }).filter(function (seg) {
+    return seg && !/^[a-z]{2}([-_][a-z]{2})?$/i.test(seg) && !MOTS_ADRESSE_VIDES.test(seg) &&
+      !/^[0-9]+$/.test(seg) && !/^[a-z0-9]{12,}$/i.test(seg) && /[a-z]/i.test(seg);
+  }).map(function (seg) {
+    return seg.replace(/[-_+]+/g, ' ').replace(/\b[a-z]*\d{4,}[a-z0-9]*\b/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }).filter(function (m) { return m.length >= 3; }).slice(0, 4);
 }
 function infosPage_(html) {
   html = String(html || '');
@@ -1166,9 +1280,12 @@ function descProduit_(p) {
     p.qualite ? 'Qualite : ' + p.qualite : ''
   ].filter(String).join('\n');
 }
+// Les liens Google Shopping arrivent parfois avec des espaces non encodes (« q=pull femme ») : on les
+// encode au lieu de rejeter le lien (02/12 : 40 articles recus, 0 lu).
 function urlPropre_(u) {
   u = String(u || '').trim().replace(/[)\].,;]+$/, '');
-  return /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(u) ? u.slice(0, 1000) : '';
+  if (/^https?:\/\//i.test(u)) u = u.replace(/\s+/g, '%20');
+  return /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(u) ? u.slice(0, 2000) : '';
 }
 function hote_(u) { var m = String(u || '').match(/^https?:\/\/([^\/?#]+)/i); return m ? m[1].toLowerCase().replace(/^www\./, '') : ''; }
 function norm_(s) {

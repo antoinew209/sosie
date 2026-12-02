@@ -46,6 +46,13 @@ requête sans plafond de prix, puis type + couleur, puis type seul ; 1 crédit p
 À l'affichage, si moins de 3 articles passent le seuil de ressemblance (6/10), il descend à 4 puis
 à 0, avec un bandeau « voici ceux qui ressemblent le plus malgré tout ».
 
+**Mode tenue** (photo seule, sans lien ni texte) : Gemini repère chaque pièce visible (vêtements,
+chaussures, sac, accessoires) et son cadre ; l'app découpe la photo, tu coches les pièces voulues,
+puis une recherche part par pièce, l'une après l'autre (2 à 5 crédits SerpApi chacune). Résultats
+en onglets par pièce ; chaque pièce va dans l'historique. « Chercher la photo comme un seul
+article » garde l'ancien comportement. Le repérage est gratuit et ne compte pas dans les 25
+recherches du jour.
+
 Filtres dans l'app : **meilleur rapport qualité/prix** (60 % qualité + 40 % ressemblance, rapporté
 au prix), **moins cher**, **au Luxembourg**, **tout**.
 

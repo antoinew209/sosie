@@ -37,6 +37,12 @@
   button.link{background:none;border:none;color:var(--accent);padding:0;font-size:0.85rem;text-decoration:underline;}
   .muted{color:var(--muted);font-size:0.82rem;}
   .small{font-size:0.78rem;}
+  .piece-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border);cursor:pointer;}
+  .piece-row:first-child{border-top:none;}
+  .piece-row input{width:20px;height:20px;accent-color:var(--accent);flex:none;}
+  .piece-row img{width:56px;height:56px;object-fit:contain;background:#f1eee9;border-radius:8px;flex:none;}
+  .piece-row .nom{font-size:0.9rem;flex:1;min-width:0;}
+  #pieces button .etat{font-size:0.75rem;opacity:.75;}
   .photo-chip{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:0.85rem;}
   .photo-chip img{width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border);}
   .steps{list-style:none;margin:0;padding:0;}
@@ -124,7 +130,18 @@
       <button class="primary" id="btn-chercher" style="margin-top:12px;">Trouver des sosies</button>
     </div>
 
+    <div class="card" id="tenue" hidden>
+      <div style="font-weight:600;">Tenue repérée : coche les pièces à chercher</div>
+      <div id="tenue-liste" style="margin-top:6px;"></div>
+      <div class="muted small" id="tenue-cout" style="margin:8px 0 10px;"></div>
+      <button class="primary" id="tenue-go">Chercher les pièces cochées</button>
+      <div style="text-align:center;margin-top:8px;"><button class="link" id="tenue-entiere">Chercher la photo comme un seul article</button></div>
+    </div>
+
+    <div class="filtres" id="pieces" hidden></div>
+
     <div class="card" id="progression" hidden>
+      <div id="progression-titre" style="font-weight:600;margin-bottom:4px;" hidden></div>
       <ul class="steps">
         <li data-e="0"><span class="dot"></span>Lecture de l'article</li>
         <li data-e="1"><span class="dot"></span>Recherche et comparaison (Google Lens, Shopping, Luxembourg)</li>
@@ -309,7 +326,7 @@ $('photo').onchange = function () {
   img.src = url;
   this.value = '';
 };
-$('photo-retirer').onclick = function () { PHOTO = null; $('photo-chip').hidden = true; };
+$('photo-retirer').onclick = function () { PHOTO = null; $('photo-chip').hidden = true; $('tenue').hidden = true; };
 
 // ---------------------------------------------------------------------------
 // Recherche : 3 appels successifs (chacun reste sous la limite de temps d'Apps Script)
@@ -330,12 +347,46 @@ function dejaCherche(url) {
     return h.url && sansSuivi(h.url) === sansSuivi(url) && new Date(h.date).getTime() > lim;
   })[0] || null;
 }
+function debutRecherche() {
+  EN_COURS = true;
+  $('btn-chercher').disabled = true;
+  $('erreur').hidden = true;
+}
+function finRecherche() {
+  EN_COURS = false;
+  $('btn-chercher').disabled = false;
+  $('progression').hidden = true;
+  $('progression-titre').hidden = true;
+}
+// Un article : lecture puis recherche + comparaison. Rend la recherche (rec) ou une erreur.
+function chercherUn(entree, photo, visible) {
+  $('progression').hidden = false;
+  etape(0);
+  var produit, t0 = Date.now(), tA = 0;
+  return appel('analyser', [entree], 120000).then(function (p) {
+    produit = p;
+    tA = Date.now();
+    if (!visible || visible()) $('resultat').innerHTML = carteSource(p);
+    etape(1);
+    // Apps Script coupe a 6 min : on attend jusqu'a 5 min 30, puis on surveille l'historique
+    return appel('trouver', [p, photo], 330000).catch(function (e) {
+      if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
+      return attendreHistorique(produit, t0);
+    });
+  }).then(function (rec) {
+    etape(2);
+    rec.tempsApp = {lecture: tA - t0, recherche: Date.now() - tA, lectureDetail: produit.chrono || {}};
+    return rec;
+  });
+}
 function lancer(force) {
   if (EN_COURS) return;
   var brut = $('entree').value.trim();
   if (!brut && !PHOTO) { toast('Colle un lien, décris l\'article ou ajoute une photo'); return; }
   var m = brut.match(/https?:\/\/\S+/);
   var entree = {url: m ? m[0] : '', texte: m ? brut.replace(m[0], '').trim() : brut, photo: PHOTO};
+  // Photo seule (ni lien ni texte) : on regarde d'abord si c'est une tenue de plusieurs pièces.
+  if (PHOTO && !entree.url && !entree.texte && force !== 'unique') { detecterTenue(); return; }
   var deja = force !== true && !entree.texte && !PHOTO ? dejaCherche(entree.url) : null;
   if (deja) {
     $('erreur').hidden = true;
@@ -343,26 +394,11 @@ function lancer(force) {
       .catch(function () { lancer(true); });
     return;
   }
-  EN_COURS = true; REC = null;
-  $('btn-chercher').disabled = true;
-  $('erreur').hidden = true;
+  TENUE = null; $('pieces').hidden = true; $('tenue').hidden = true;
+  debutRecherche();
+  REC = null;
   $('resultat').innerHTML = '';
-  $('progression').hidden = false;
-  etape(0);
-  var produit, t0 = Date.now(), tA = 0;
-  appel('analyser', [entree], 120000).then(function (p) {
-    produit = p;
-    tA = Date.now();
-    $('resultat').innerHTML = carteSource(p);
-    etape(1);
-    // Apps Script coupe a 6 min : on attend jusqu'a 5 min 30, puis on surveille l'historique
-    return appel('trouver', [p, PHOTO], 330000).catch(function (e) {
-      if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
-      return attendreHistorique(produit, t0);
-    });
-  }).then(function (rec) {
-    etape(2);
-    rec.tempsApp = {lecture: tA - t0, recherche: Date.now() - tA, lectureDetail: produit.chrono || {}};
+  chercherUn(entree, PHOTO).then(function (rec) {
     REC = rec;
     rendreResultat();
     verifierPrix();
@@ -370,13 +406,125 @@ function lancer(force) {
   }).catch(function (e) {
     $('erreur').textContent = 'Recherche interrompue : ' + e.message;
     $('erreur').hidden = false;
-  }).then(function () {
-    EN_COURS = false;
-    $('btn-chercher').disabled = false;
-    $('progression').hidden = true;
-  });
+  }).then(finRecherche);
 }
 $('btn-chercher').onclick = lancer;
+
+// ---------------------------------------------------------------------------
+// Mode tenue : Gemini repère les pièces (vêtements, chaussures, sac, accessoires), on découpe la
+// photo autour de chacune, l'utilisateur coche, puis une recherche par pièce, l'une après l'autre.
+// ---------------------------------------------------------------------------
+var PIECES = [], TENUE = null, PIECE_ACTIVE = 0;
+function decouper(src, box) {
+  return new Promise(function (ok) {
+    var img = new Image();
+    img.onload = function () {
+      var W = img.naturalWidth, H = img.naturalHeight;
+      var y0 = box[0] / 1000 * H, x0 = box[1] / 1000 * W, y1 = box[2] / 1000 * H, x1 = box[3] / 1000 * W;
+      var mx = (x1 - x0) * 0.08, my = (y1 - y0) * 0.08; // un peu de marge autour de la pièce
+      x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my); x1 = Math.min(W, x1 + mx); y1 = Math.min(H, y1 + my);
+      var w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round(y1 - y0));
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, x0, y0, w, h, 0, 0, w, h);
+      var d = c.toDataURL('image/jpeg', 0.9);
+      ok({data: d.split(',')[1], type: 'image/jpeg', apercu: d});
+    };
+    img.onerror = function () { ok(null); };
+    img.src = src;
+  });
+}
+function detecterTenue() {
+  debutRecherche();
+  TENUE = null; $('pieces').hidden = true; $('resultat').innerHTML = '';
+  $('progression').hidden = false;
+  $('progression-titre').textContent = 'Repérage des pièces de la photo…';
+  $('progression-titre').hidden = false;
+  etape(-1);
+  var src = 'data:' + PHOTO.type + ';base64,' + PHOTO.data;
+  appel('detecter', [PHOTO], 60000).then(function (r) {
+    var p = (r && r.pieces) || [];
+    if (p.length < 2) return null; // une seule pièce : recherche normale sur la photo entière
+    return Promise.all(p.map(function (x) { return decouper(src, x.box); })).then(function (crops) {
+      return p.map(function (x, i) { return {nom: x.nom, categorie: x.categorie, photo: crops[i]}; })
+        .filter(function (x) { return x.photo; });
+    });
+  }).catch(function () { return null; }).then(function (pieces) {
+    finRecherche();
+    if (!pieces || pieces.length < 2) { lancer('unique'); return; }
+    PIECES = pieces;
+    afficherChoix();
+  });
+}
+function afficherChoix() {
+  $('tenue-liste').innerHTML = PIECES.map(function (p, i) {
+    return '<label class="piece-row"><input type="checkbox" data-i="' + i + '" checked>' +
+      '<img src="' + p.photo.apercu + '" alt=""><span class="nom">' + esc(p.nom) + '</span></label>';
+  }).join('');
+  document.querySelectorAll('#tenue-liste input').forEach(function (c) { c.onchange = majCout; });
+  majCout();
+  $('tenue').hidden = false;
+}
+function piecesCochees() {
+  return [].slice.call(document.querySelectorAll('#tenue-liste input:checked')).map(function (c) { return PIECES[Number(c.dataset.i)]; });
+}
+function majCout() {
+  var n = piecesCochees().length, reste = ETAT && ETAT.config && ETAT.config.serpReste;
+  $('tenue-cout').textContent = n ? n + ' pièce' + (n > 1 ? 's' : '') + ' : environ ' + (2 * n) + ' à ' + (5 * n) +
+    ' crédits SerpApi' + (reste >= 0 ? ' (' + reste + ' restants ce mois)' : '') + ', une recherche après l\'autre.' : 'Coche au moins une pièce.';
+  $('tenue-go').disabled = !n;
+}
+$('tenue-entiere').onclick = function () { $('tenue').hidden = true; lancer('unique'); };
+$('tenue-go').onclick = function () {
+  var choix = piecesCochees();
+  if (!choix.length || EN_COURS) return;
+  $('tenue').hidden = true;
+  TENUE = choix.map(function (p) { return {nom: p.nom, photo: p.photo, etat: 'attente'}; });
+  PIECE_ACTIVE = 0;
+  debutRecherche();
+  REC = null; $('resultat').innerHTML = '';
+  rendrePieces();
+  var suivante = function (i) {
+    if (i >= TENUE.length) { finRecherche(); rendrePieces(); charger(); return; }
+    var t = TENUE[i];
+    t.etat = 'en cours';
+    rendrePieces();
+    $('progression-titre').textContent = 'Pièce ' + (i + 1) + '/' + TENUE.length + ' : ' + t.nom;
+    $('progression-titre').hidden = false;
+    chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }).then(function (rec) {
+      t.rec = rec; t.etat = 'fait';
+    }).catch(function (e) {
+      t.erreur = e.message; t.etat = 'erreur';
+    }).then(function () {
+      // on montre la première pièce terminée sans attendre les autres
+      if (i === PIECE_ACTIVE) montrerPiece(i);
+      suivante(i + 1);
+    });
+  };
+  suivante(0);
+};
+function rendrePieces() {
+  if (!TENUE) { $('pieces').hidden = true; return; }
+  $('pieces').innerHTML = TENUE.map(function (t, i) {
+    var info = t.etat === 'fait' ? ' (' + t.rec.resultats.filter(function (r) { return r.garder; }).length + ')'
+      : t.etat === 'erreur' ? ' ⚠' : t.etat === 'en cours' ? ' …' : '';
+    return '<button data-p="' + i + '" class="' + (i === PIECE_ACTIVE ? 'on' : '') + '">' + esc(t.nom) +
+      '<span class="etat">' + info + '</span></button>';
+  }).join('');
+  $('pieces').hidden = false;
+  document.querySelectorAll('#pieces button').forEach(function (b) {
+    b.onclick = function () { montrerPiece(Number(b.dataset.p)); };
+  });
+}
+function montrerPiece(i) {
+  PIECE_ACTIVE = i;
+  rendrePieces();
+  var t = TENUE[i];
+  $('erreur').hidden = true;
+  if (t.etat === 'fait') { REC = t.rec; rendreResultat(); verifierPrix(); }
+  else if (t.etat === 'erreur') { REC = null; $('resultat').innerHTML = ''; $('erreur').textContent = t.nom + ' : ' + t.erreur; $('erreur').hidden = false; }
+  else { REC = null; $('resultat').innerHTML = '<div class="card vide">Recherche de cette pièce ' + (t.etat === 'en cours' ? 'en cours' : 'à venir') + '…</div>'; }
+}
 
 // La connexion a lâché mais le serveur a peut-être fini : la recherche finit dans l'historique.
 // On le relit toutes les 15 s pendant 3 min.
@@ -423,7 +571,7 @@ function diagnostic(rec) {
   return JSON.stringify({
     version: rec.version || '(serveur ancien)',
     date: rec.date,
-    article: {site: hote(p.url), nom: p.nom, prix: p.prix, prixVerifie: p.prixVerifie, image: !!p.image, requete: p.requete, categorie: p.categorie, couleur: p.couleur},
+    article: {site: hote(p.url), nom: p.nom, prix: p.prix, prixVerifie: p.prixVerifie, image: !!p.image, requete: p.requete, categorie: p.categorie, couleur: p.couleur, lecture: p.lecture},
     sources: rec.sources, notes: rec.notes, appels: rec.diag,
     resultats: (rec.resultats || []).length, gardes: (rec.resultats || []).filter(function (r) { return r.garder; }).length,
     temps: rec.chrono
@@ -560,6 +708,7 @@ function carteRes(r) {
 function rendreResultat() {
   var rec = REC;
   if (!rec) return;
+  if (!SEUILS[FILTRE]) FILTRE = 'rapport'; // filtre memorise invalide
   var html = '';
   if (rec.dejaVu) {
     html += '<div class="conseil">Déjà cherché le ' + dateTxt(rec.date) + ' : résultat gardé, aucun crédit utilisé. ' +
@@ -596,7 +745,7 @@ function rendreResultat() {
   html += '<div style="margin-top:8px;"><button class="link" id="copier-diag">Copier le diagnostic</button></div>';
   $('resultat').innerHTML = html;
   $('copier-diag').onclick = function () { copier(diagnostic(rec)); };
-  document.querySelectorAll('.filtres button').forEach(function (b) {
+  document.querySelectorAll('#resultat .filtres button').forEach(function (b) {
     b.onclick = function () { FILTRE = b.dataset.f; lsSet('so-filtre', FILTRE); rendreResultat(); };
   });
   if ($('relancer')) $('relancer').onclick = function () {

@@ -425,7 +425,7 @@ test("rien trouve : resultat vide (pas d'interruption), chaque source expliquee,
   assert.strictEqual(r.result.vide, true);
   assert.ok(/Google Shopping \(0\)/.test(t) && /Google Lens non lance/.test(t) && /Requete Shopping/.test(t), t);
   assert.strictEqual(w.ctx.handle({key: "k", fn: "data"}).result.historique.length, 0);
-  assert.ok(/google_domain=google.fr/.test(w.appels.find(a => /google_shopping/.test(a.url)).url));
+  assert.ok(!/google_domain/.test(w.appels.find(a => /google_shopping/.test(a.url)).url), "google_domain retire (regression du 02/12)");
 });
 
 test("classement IA incomplet -> articles non notes gardes (5/10), note explicative", () => {
@@ -446,6 +446,95 @@ test("testerSources : version, quota, Shopping reel, Gemini", () => {
   const l = w.ctx.handle({key: "k", fn: "testerSources"}).result;
   const t = l.join("\n");
   assert.ok(/Version du serveur/.test(t) && /requetes restantes ce mois : 200/.test(t) && /« pull femme » : 2 article/.test(t) && /HTTP 200/.test(t), t);
+});
+
+test("Shopping nouvelle mise en page : articles sans lien ni prix numerique quand meme lus", () => {
+  const {ctx} = monde(routeurBase());
+  const l = ctx.lireShopping_({shopping_results: [
+    {position: 1, title: "Pull col rond alpaga", source: "Mango", price: "59,99 €", thumbnail: "https://img/1.jpg", product_id: "123"},
+    {position: 2, title: "Pull maille marron", source: "Zara", extracted_price: 35.95},
+    {position: 3, source: "Sans titre"}]});
+  assert.strictEqual(l.length, 2);
+  assert.strictEqual(l[0].prix, 59.99);
+  assert.strictEqual(l[0].prixVerifie, true);
+  assert.strictEqual(l[0].url, "https://www.google.com/search?tbm=shop&q=" + encodeURIComponent("Pull col rond alpaga Mango"));
+  assert.strictEqual(l[1].prix, 35.95);
+});
+
+test("Shopping : lien avec espaces non encodes (cas reel du 02/12) -> lu quand meme", () => {
+  const {ctx} = monde(routeurBase());
+  const l = ctx.lireShopping_({shopping_results: [{position: 1, title: "Pull femme", product_id: "1", source: "Mango", extracted_price: 29.99,
+    product_link: "https://www.google.com/search?ibp=oshop&q=pull femme&prds=catalogid:1,pvo:3&gl=fr"}]});
+  assert.strictEqual(l.length, 1);
+  assert.strictEqual(l[0].url, "https://www.google.com/search?ibp=oshop&q=pull%20femme&prds=catalogid:1,pvo:3&gl=fr");
+  assert.strictEqual(ctx.urlPropre_("pas une url"), "");
+  assert.strictEqual(ctx.urlPropre_("javascript:alert(1)"), "");
+});
+
+test("dedoublonnage : liens google.com/search?... distincts gardes (bug reel : 90 -> 1)", () => {
+  const base = routeurBase();
+  const lien = (q, id) => "https://www.google.com/search?ibp=oshop&q=" + q + "&prds=catalogid:" + id + ",productid:" + id + "&gl=fr";
+  const w = monde((url, p) => /engine=google_shopping/.test(url)
+    ? [200, {shopping_results: Array.from({length: 25}, (_, i) => ({title: "Pull " + i, source: "Boutique " + i, extracted_price: 30 + i, product_link: lien("pull femme", 1000 + i)}))}]
+    : base(url, p));
+  w.ctx.SEUIL_CANDIDATS = 20;
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), null]}).result;
+  assert.ok(rec.resultats.length >= 20, "candidats : " + rec.resultats.length);
+  assert.strictEqual(w.appels.filter(a => /google_shopping/.test(a.url)).length, 1, "assez d'articles : aucun palier, aucun credit gaspille");
+  const {ctx} = w;
+  assert.strictEqual(ctx.cleUrl_("https://shop.com/p?utm_source=x&srsltid=y"), ctx.cleUrl_("https://shop.com/p"));
+  assert.notStrictEqual(ctx.cleUrl_("https://shop.com/p?id=1"), ctx.cleUrl_("https://shop.com/p?id=2"));
+});
+
+test("indices de l'adresse : modele et couleur (Sezane), references ignorees", () => {
+  const {ctx} = monde(routeurBase());
+  assert.strictEqual(ctx.indicesUrl_("https://www.sezane.com/fr-fr/product/pull-joseph/marron-glace#size-XXS").join("|"), "pull joseph|marron glace");
+  assert.strictEqual(ctx.indicesUrl_("https://www.zara.com/lu/fr/jean-straight-zw-p04365242.html?v1=1").join("|"), "jean straight zw");
+  assert.strictEqual(ctx.indicesUrl_("").length, 0);
+});
+
+test("analyser : site bloque, Gemini url_context en echec -> indices de l'adresse, pas d'interruption", () => {
+  const w = monde(routeurBase({subdued: [403, "x"], gemini: (p, outils) => outils === "url_context" ? [500, {}] : null}));
+  const r = w.ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr-fr/product/pull-joseph/marron-glace"}]});
+  assert.ok(!r.error, r.error);
+  const prompts = w.appels.filter(a => a.payload && a.payload.model).map(a => JSON.stringify(a.payload.input));
+  assert.ok(prompts.some(t => /Mots de l'adresse/.test(t) && /pull joseph/.test(t) && /marron glace/.test(t)), prompts.join("\n"));
+  assert.strictEqual(r.result.lecture.methode, "gemini");
+  assert.strictEqual(r.result.lecture.essais, 2);
+});
+
+test("lecture de page : refus en mobile -> 2e essai en navigateur de bureau", () => {
+  const base = routeurBase();
+  const w = monde((url, p, opt) => /subdued/.test(url)
+    ? (/iPhone/.test((opt.headers || {})["User-Agent"]) ? [403, "bot"] : [200, PAGE_SUBDUED]) : base(url, p, opt));
+  const p = w.ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.subdued.com/fr/jean-lexi"}]}).result;
+  assert.strictEqual(p.prix, 89.9);
+  assert.strictEqual(p.prixVerifie, true);
+  assert.strictEqual(p.lecture.methode, "page");
+});
+
+test("tenue : pieces reperees (vetements + sac), cadres remis dans l'ordre, minuscules ecartees", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => /piece de mode/.test(t) ? gem(JSON.stringify({pieces: [
+    {nom: "veste en jean bleu", categorie: "veste", box_2d: [120, 200, 480, 800]},
+    {nom: "jean droit brut", categorie: "jean", box_2d: [900, 300, 450, 700]},
+    {nom: "sac cabas camel", categorie: "sac", box_2d: [400, 650, 620, 900]},
+    {nom: "bague", categorie: "bijou", box_2d: [500, 500, 510, 510]},
+    {nom: "sans cadre", categorie: "x", box_2d: [1, 2]}]})) : null}));
+  const r = w.ctx.handle({key: "k", fn: "detecter", args: [{data: "xxx", type: "image/jpeg"}]});
+  assert.ok(!r.error, r.error);
+  const p = r.result.pieces;
+  assert.strictEqual(p.map(x => x.categorie).join(), "veste,jean,sac");
+  assert.strictEqual(p[1].box.join(), "450,300,900,700", "ymin/ymax remis dans l'ordre");
+  assert.strictEqual(w.props.RECHERCHES_JOUR, undefined, "la detection ne compte pas dans les recherches du jour");
+  const sch = JSON.stringify(w.appels.find(a => a.payload && /Candidats/.test(JSON.stringify(a.payload)) ) || {});
+  assert.ok(!/accessoire, lot/.test(sch));
+  assert.ok(/error/.test(JSON.stringify(w.ctx.handle({key: "k", fn: "detecter", args: [null]}))));
+});
+
+test("diagnostic : nombre d'articles et champs du premier", () => {
+  const w = monde(routeurBase());
+  const l = w.ctx.handle({key: "k", fn: "testerSources"}).result.join("\n");
+  assert.ok(/"nb":2/.test(l) && /"champs":"title,product_link,source,extracted_price/.test(l), l);
 });
 
 test("Lens : Pinterest, Instagram et blogs ecartes", () => {
