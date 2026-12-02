@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 prix partout';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 marque guillemets';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -550,7 +550,8 @@ function chercher_(produit, photo, db, entiere) {
       if (!serpActif) {
         // 03/12 : la 2e requete passe par la recherche d'images Brave : des fiches avec photo (les pages web en ont peu)
         qb.push({q: rq2 || produit.requete, images: true});
-        if (id && !dejaLa) qb.push({q: paramsMarque_(produit, id, pays).q, marque: true});
+        // 03/12 : marque entre guillemets (« Golf le Fleur » sans guillemets ramenait des pulls de golf Decathlon)
+        if (id && !dejaLa) qb.push({q: '"' + id.marque + '" ' + paramsMarque_(produit, id, pays).q.slice(id.marque.length).trim(), marque: true});
       }
       // 03/12 : sans le genre, Brave renvoyait des pulls femme pour un pull homme
       var gb = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '';
