@@ -239,6 +239,12 @@
         </div>
       </div>
       <div class="pref">
+        <span class="lab">Qui utilise cet appareil ? <span class="muted">(compte de recherche Google)</span></span>
+        <div class="segments" id="pref-compte">
+          <button data-v="1">Moi</button><button data-v="2">Ma fille</button>
+        </div>
+      </div>
+      <div class="pref">
         <label for="pref-taille">Ma taille <span class="muted">(pour penser à la vérifier)</span></label>
         <input type="text" id="pref-taille" placeholder="ex. S, 36, 38 en chaussures" autocomplete="off">
       </div>
@@ -394,7 +400,7 @@ function appel(fn, args, delai) {
   var req = fetch(EXEC, {
     method: 'POST',
     headers: {'Content-Type': 'text/plain;charset=utf-8'},
-    body: JSON.stringify({key: KEY, fn: fn, args: args || []})
+    body: JSON.stringify({key: KEY, fn: fn, args: args || [], compte: PREFS.compte === 2 ? 2 : 1})
   }).then(function (r) { return r.json(); });
   var minuteur = new Promise(function (_, non) { setTimeout(function () { non(new Error('le serveur ne répond pas')); }, delai || 30000); });
   return Promise.race([req, minuteur]).then(function (r) {
@@ -413,7 +419,7 @@ function appel(fn, args, delai) {
 // ---------------------------------------------------------------------------
 var ETAT = null, PHOTO = null, REC = null, FILTRE = lsGet('so-filtre') || 'rapport', EN_COURS = false;
 try { ETAT = JSON.parse(lsGet('so-etat') || 'null'); } catch (e) {}
-var PREFS = {budget: 0, rayon: '', taille: '', flou: true};
+var PREFS = {budget: 0, rayon: '', taille: '', flou: true, compte: 1};
 try { PREFS = Object.assign(PREFS, JSON.parse(lsGet('so-prefs') || '{}')); } catch (e) {}
 function majPrefs(p) { PREFS = Object.assign(PREFS, p); lsSet('so-prefs', JSON.stringify(PREFS)); }
 var FAVORIS = [];
@@ -1238,7 +1244,12 @@ function rendrePrefs() {
   $('pref-flou').checked = PREFS.flou !== false;
   if (PREFS.flou === false) $('astuce-flou').textContent = 'Visages non floutés (réglage). Le top : une photo du vêtement seul.';
   $('pref-budget').value = PREFS.budget > 0 ? PREFS.budget : '';
+  document.querySelectorAll('#pref-compte button').forEach(function (b) { b.classList.toggle('on', Number(b.dataset.v) === (PREFS.compte === 2 ? 2 : 1)); });
 }
+// 03/12 : un compte de recherche par personne (cet appareil = moi ou ma fille)
+document.querySelectorAll('#pref-compte button').forEach(function (b) {
+  b.onclick = function () { majPrefs({compte: Number(b.dataset.v)}); rendrePrefs(); toast('Enregistré'); };
+});
 document.querySelectorAll('#pref-rayon button').forEach(function (b) {
   b.onclick = function () { majPrefs({rayon: b.dataset.v}); rendrePrefs(); toast('Enregistré'); };
 });

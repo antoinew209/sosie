@@ -769,6 +769,23 @@ test("relais Brave : autre genre, pages de categorie, un seul original", () => {
   assert.strictEqual(r.filter(x => x.original).length, 2, "meme modele dans deux boutiques");
 });
 
+test("un compte SerpApi par personne : le compte 2 a sa cle et son quota, jamais celle du compte 1", () => {
+  const w = monde(routeurBase());
+  w.props.SERPAPI_KEY_2 = "fille";
+  w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null], compte: 2});
+  const serp = w.appels.filter(a => /serpapi\.com/.test(a.url));
+  assert.ok(serp.length && serp.every(a => /api_key=fille/.test(a.url)), serp.map(a => a.url).join("\n"));
+  assert.ok(w.props.SERP_RESTE_2 !== undefined, "quota du compte 2 a part");
+  const w2 = monde(routeurBase());
+  const r = w2.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null], compte: 2}).result;
+  assert.ok(!w2.appels.some(a => /serpapi\.com/.test(a.url)), "compte 2 sans cle : jamais la cle du compte 1");
+  assert.ok(r.notes.some(n => /pas de cl/.test(n)), r.notes.join(" | "));
+  const w3 = monde(routeurBase());
+  w3.props.SERPAPI_KEY_2 = "fille";
+  w3.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]});
+  assert.ok(w3.appels.filter(a => /serpapi\.com/.test(a.url)).every(a => /api_key=s(&|$)/.test(a.url)), "par defaut : compte 1");
+});
+
 test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originaux max", () => {
   const w = monde(routeurBase());
   const o = (titre, marque, extra) => Object.assign({titre, marque, exact: true, original: true}, extra || {});

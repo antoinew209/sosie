@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 2 credits';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 un compte par personne';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -68,7 +68,12 @@ function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
+// 03/12 (choix du user) : un compte SerpApi par personne. Chaque appareil dit le sien (reglages) ; le compte 2
+// (sa fille) a ses propres cle et quota (SERPAPI_KEY_2, SERP_RESTE_2...). Quota vide -> Brave, JAMAIS l'autre compte.
+var COMPTE_SERP_ = '';
+function pS_(nom) { return nom + COMPTE_SERP_; }
 function handle(body) {
+  COMPTE_SERP_ = body && Number(body.compte) === 2 ? '_2' : '';
   try {
     var cle = PropertiesService.getScriptProperties().getProperty('API_KEY');
     if (!cle || body.key !== cle) return {error: 'cle invalide'};
@@ -154,11 +159,11 @@ var FUNCTIONS = {
 // Bouton « Tester les sources » : un vrai appel Google Shopping (1 credit) et Gemini, resultat brut.
 function testerSources_() {
   DIAG_ = [];
-  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('SERPAPI_KEY'), g = sp.getProperty('GEMINI_API_KEY');
+  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty(pS_('SERPAPI_KEY')), g = sp.getProperty('GEMINI_API_KEY');
   var l = ['Version du serveur : ' + VERSION];
-  if (!cle) l.push('SerpApi : pas de cle SERPAPI_KEY dans les proprietes du script');
+  if (!cle) l.push('SerpApi (compte ' + (COMPTE_SERP_ ? '2' : '1') + ') : pas de cle ' + pS_('SERPAPI_KEY') + ' dans les proprietes du script');
   else {
-    l.push('SerpApi, requetes restantes ce mois : ' + majQuotaSerp_(cle));
+    l.push('SerpApi (compte ' + (COMPTE_SERP_ ? '2' : '1') + '), requetes restantes ce mois : ' + majQuotaSerp_(cle));
     var r = serpLot_(cle, [{engine: 'google_shopping', q: 'pull femme', gl: 'fr', hl: 'fr', safe: 'active'}])[0];
     consommeSerp_(1);
     l.push('Google Shopping « pull femme » : ' + (r.erreur ? 'ERREUR ' + r.erreur : lireShopping_(r.o).length + ' article(s) lus'));
@@ -205,10 +210,11 @@ function etat_() {
     veille: db.veille || null,
     config: {
       gemini: !!sp.getProperty('GEMINI_API_KEY'),
-      serpapi: !!sp.getProperty('SERPAPI_KEY'),
+      serpapi: !!sp.getProperty(pS_('SERPAPI_KEY')),
       brave: !!sp.getProperty('BRAVE_API_KEY'),
       vision: !!sp.getProperty('VISION_API_KEY'),
-      serpReste: Number(sp.getProperty('SERP_RESTE') || -1),
+      serpReste: Number(sp.getProperty(pS_('SERP_RESTE')) || -1),
+      compteSerp: COMPTE_SERP_ ? 2 : 1,
       modeleRecherche: modelesRecherche_()[0],
       recherchesJour: compteJour_(false),
       version: VERSION
@@ -620,9 +626,9 @@ function chercher_(produit, photo, db, entiere) {
 }
 
 function serpDispo_() {
-  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('SERPAPI_KEY');
+  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty(pS_('SERPAPI_KEY'));
   if (!cle) return {cle: ''};
-  var reste = Number(sp.getProperty('SERP_RESTE')), quand = Number(sp.getProperty('SERP_RESTE_T') || 0);
+  var reste = Number(sp.getProperty(pS_('SERP_RESTE'))), quand = Number(sp.getProperty(pS_('SERP_RESTE_T')) || 0);
   if (isNaN(reste) || Date.now() - quand > 6 * 3600 * 1000) reste = majQuotaSerp_(cle);
   return {cle: cle, reste: reste};
 }
@@ -634,9 +640,9 @@ function majQuotaSerp_(cle) {
     var a = JSON.parse(rep.getContentText() || '{}');
     var reste = a.total_searches_left != null ? Number(a.total_searches_left) : Number(a.plan_searches_left);
     if (rep.getResponseCode() === 200 && !isNaN(reste)) {
-      sp.setProperty('SERP_RESTE', String(reste));
-      sp.setProperty('SERP_RESTE_T', String(Date.now()));
-      if (a.searches_per_month) sp.setProperty('SERP_MOIS', String(a.searches_per_month));
+      sp.setProperty(pS_('SERP_RESTE'), String(reste));
+      sp.setProperty(pS_('SERP_RESTE_T'), String(Date.now()));
+      if (a.searches_per_month) sp.setProperty(pS_('SERP_MOIS'), String(a.searches_per_month));
       return reste;
     }
   } catch (err) {}
@@ -644,8 +650,8 @@ function majQuotaSerp_(cle) {
 }
 // Le quota restant est relu au plus toutes les 6 h (Account API) ; entre-temps on le decompte ici.
 function consommeSerp_(n) {
-  var sp = PropertiesService.getScriptProperties(), brut = sp.getProperty('SERP_RESTE'), r = Number(brut);
-  if (brut !== null && !isNaN(r) && r >= 0) sp.setProperty('SERP_RESTE', String(Math.max(0, r - n)));
+  var sp = PropertiesService.getScriptProperties(), brut = sp.getProperty(pS_('SERP_RESTE')), r = Number(brut);
+  if (brut !== null && !isNaN(r) && r >= 0) sp.setProperty(pS_('SERP_RESTE'), String(Math.max(0, r - n)));
 }
 // ---------------------------------------------------------------------------
 // Brave Search API (02/12) : 5 $ de credit offert par mois (~1000 requetes), carte du user au-dela.
@@ -1455,7 +1461,7 @@ function veille_() {
   }
   if (!vivants) alertes.push('Aucun modele Gemini gratuit ne repond (' + GEMINI_MODELES.join(', ') + ') : il faut mettre a jour la liste des modeles.');
 
-  var serpCle = sp.getProperty('SERPAPI_KEY'), reste = -1;
+  var serpCle = sp.getProperty(pS_('SERPAPI_KEY')), reste = -1;
   if (serpCle) {
     reste = majQuotaSerp_(serpCle);
     sondes.push({quoi: 'SerpApi', code: reste >= 0 ? 200 : 0, ok: reste >= 0, detail: reste >= 0 ? reste + ' requetes restantes ce mois' : 'compte injoignable'});
@@ -1539,7 +1545,7 @@ function testCles() {
       (r3.code !== 200 && r3.msg ? ' (' + r3.msg + ')' : ''));
   });
   Logger.log('Recherche Google par Gemini active : ' + (modelesRecherche_()[0] || 'non (SerpApi seul)'));
-  var s = sp.getProperty('SERPAPI_KEY');
+  var s = sp.getProperty(pS_('SERPAPI_KEY'));
   Logger.log('SERPAPI_KEY : ' + (s ? 'presente, ' + majQuotaSerp_(s) + ' requetes restantes' : 'absente (Lens et Shopping inactifs)'));
 }
 
