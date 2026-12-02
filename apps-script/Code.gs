@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 pertinence';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 photo unique';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -813,7 +813,9 @@ function sansDoublons_(res) {
   var vus = {}, nbOrig = 0;
   return res.filter(function (o) {
     if (!o.exact && !o.original) return true;
-    var k = normMarque_(o.marque) + '|' + normMarque_(String(o.titre || '').replace(/[0-9]/g, '').replace(/^hot\W*/i, '')).slice(0, 25);
+    // 02/12 : photo de presse (Angelina Jolie) reprise par 3 sites sans prix, titres differents -> meme tuile ;
+    // une page a photo exacte sans prix montre la meme image : une seule par marque
+    var k = o.exact && !(o.prix > 0) ? 'photo|' + normMarque_(o.marque) : normMarque_(o.marque) + '|' + normMarque_(String(o.titre || '').replace(/[0-9]/g, '').replace(/^hot\W*/i, '')).slice(0, 25);
     if (vus[k]) return false;
     vus[k] = true;
     return true;

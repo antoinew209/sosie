@@ -611,8 +611,12 @@ test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originau
     o("HOT ! DRIES VAN NOTEN ニット Tyler, The Creator O79948594", "Dries Van Noten"),
     o("A Knit By", "Golf le Fleur"), o("Le Fleur cardigan", "Golf le Fleur"), o("Le Fleur knit vest", "Golf le Fleur"),
     {titre: "Pull Superdry Homme", marque: "Superdry"}, {titre: "Pull Superdry Homme", marque: "Superdry"}]);
-  assert.strictEqual(r.length, 6, r.map(x => x.titre).join(" / "));
-  assert.strictEqual(r.filter(x => x.original).length, 3);
+  assert.strictEqual(r.length, 4, r.map(x => x.titre).join(" / "));
+  assert.strictEqual(r.filter(x => x.original).length, 2);
+  const p = w.ctx.sansDoublons_([o("Angelina Jolie steps out in NYC", "Mansur Gavriel"),
+    o("Angelina Jolie waves to fans", "Mansur Gavriel"), o("Jolie camel coat look", "Mansur Gavriel"),
+    o("Mansur Gavriel Cloud Coat", "Mansur Gavriel", {prix: 650}), o("Cloud Coat camel", "Mansur Gavriel", {prix: 590})]);
+  assert.strictEqual(p.length, 3, "une seule photo sans prix + 2 offres : " + p.map(x => x.titre).join(" / "));
 });
 
 test("analyse photo : « sans manches » reverifie, retire si le 2e modele voit des manches", () => {
