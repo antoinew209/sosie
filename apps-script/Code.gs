@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 nom-sans-details';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 original-exact';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -404,7 +404,9 @@ function chercher_(produit, photo, db, entiere) {
       entiere = photoPropre_(entiere);
       if (entiere) {
         fichier2 = photoPublique_(entiere);
-        lots.push({nom: 'Google Lens photo entiere', params: paramsLens_(fichier2.url, pays), lire: lireLens_});
+        // 03/12 : correspondances EXACTES de la photo entiere (le lookbook de la marque d'origine, ses revendeurs) :
+        // c'est le seul signal fiable du modele original quand la marque n'est pas connue
+        lots.push({nom: 'Google Lens photo exacte', params: paramsLens_(fichier2.url, pays, 'exact_matches'), lire: lireLens_});
       }
       if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
       var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
@@ -529,12 +531,15 @@ function lireSerp_(rep) {
 }
 // Lens renvoie aussi Pinterest, Instagram, des blogs... : seules les boutiques nous interessent.
 var HORS_BOUTIQUE = /(^|\.)(pinterest\.[a-z.]+|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|reddit\.com|x\.com|twitter\.com|wikipedia\.org|blogspot\.[a-z.]+|wordpress\.com|medium\.com|tumblr\.com|threads\.net|lemon8-app\.com|weheartit\.com)$/;
-function paramsLens_(imgUrl, pays) { return {engine: 'google_lens', type: 'visual_matches', url: imgUrl, hl: 'fr', country: pays, safe: 'active'}; }
+function paramsLens_(imgUrl, pays, type) { return {engine: 'google_lens', type: type || 'visual_matches', url: imgUrl, hl: 'fr', country: pays, safe: 'active'}; }
 function lireLens_(o) {
-  return (o.visual_matches || []).filter(function (m) { return !HORS_BOUTIQUE.test(hote_(m.link)); }).slice(0, 24).map(function (m) {
+  var exacts = (o.exact_matches || []).map(function (m) { m.exact = true; return m; });
+  return exacts.concat(o.visual_matches || []).filter(function (m) { return !HORS_BOUTIQUE.test(hote_(m.link)); }).slice(0, 24).map(function (m) {
     var pr = m.price || {};
-    return cand_({titre: m.title, marchand: m.source, url: m.link, image: m.thumbnail || m.image,
+    var c = cand_({titre: m.title, marchand: m.source, url: m.link, image: m.thumbnail || m.image,
       prix: pr.extracted_value, devise: pr.currency, origine: 'lens', enStock: m.in_stock});
+    if (m.exact) c.exact = true;
+    return c;
   }).filter(function (c) { return c.url && c.titre; });
 }
 // Plafond de prix : le budget de l'utilisateur s'il en a donne un (jamais assoupli), sinon le prix de
@@ -703,6 +708,11 @@ function fetchTous_(urls) {
   }
 }
 
+function normMarque_(m) { return String(m || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
+function memeMarque_(ref, cand) {
+  var a = normMarque_(ref), b = normMarque_(cand);
+  return a.length >= 3 && b.length >= 3 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0);
+}
 function economie_(o, produit) {
   delete o.economie; delete o.economiePct;
   if (produit.prix > 0 && o.prix > 0 && o.devise === produit.devise) {
@@ -768,7 +778,7 @@ function classer_(produit, recolte, db) {
   var liste = cands.map(function (c, i) {
     return i + '. ' + c.titre + ' | site: ' + (c.marchand || hote_(c.url)) + ' | prix: ' + (c.prix ? c.prix + ' ' + c.devise : 'inconnu') +
       (c.composition ? ' | composition: ' + c.composition : '') + (c.note ? ' | ' + c.note : '') +
-      (c.raisonIa ? ' | ' + c.raisonIa : '');
+      (c.raisonIa ? ' | ' + c.raisonIa : '') + (c.exact ? ' | cette page montre EXACTEMENT la meme photo que la reference' : '');
   }).join('\n');
   var tc = Date.now();
   var r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
@@ -786,7 +796,11 @@ function classer_(produit, recolte, db) {
     // pas de note de l'IA (reponse incomplete) : on garde l'article, ressemblance inconnue (5/10)
     if (n.similarite == null) { nonNotes++; o.nonNote = true; }
     // le modele original vendu ailleurs (02/12, demande du user) : garde et marque, jamais ecarte
-    o.original = !!n.memeArticle;
+    // 03/12 : sans marque de reference (photo seule), l'IA devinait un « original » au hasard (un Fred Perry
+    // pour un pull Golf le Fleur) -> original seulement si la marque de reference est connue et identique,
+    // ou si Lens a trouve la meme photo exacte sur la page
+    o.original = memeMarque_(produit.marque, o.marque || c.marchand) ? !!n.memeArticle : !!c.exact && n.garder !== false;
+    if (!o.original && n.memeArticle && n.similarite != null) n.similarite = Math.min(n.similarite, 9);
     o.garder = n.garder !== false || o.original;
     o.similarite = o.original ? 10 : n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
     o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);
