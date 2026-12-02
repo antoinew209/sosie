@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 manches';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 pertinence';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -631,7 +631,8 @@ function plafondPrix_(produit) {
   return b && ref ? Math.min(b, ref) : b || ref || 0;
 }
 function paramsShopping_(produit, pays) {
-  var q = (produit.requete + (produit.genre === 'femme' || produit.genre === 'homme' ? ' ' + produit.genre : '')).trim();
+  var g = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '';
+  var q = (produit.requete + (g && !new RegExp('\\b' + g + '\\b', 'i').test(produit.requete) ? ' ' + g : '')).trim(); // pas « homme homme »
   var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', safe: 'active'};
   var plafond = plafondPrix_(produit);
   if (plafond) params.max_price = plafond;
@@ -877,7 +878,9 @@ var SCHEMA_CLASSEMENT = {
 };
 var SYS_CLASSEMENT = 'Tu es un acheteur mode exigeant. Tu compares des articles candidats a un article de reference. ' +
   'Sois severe sur la ressemblance (meme type, coupe, couleur, details) et honnete sur la qualite : une composition ' +
-  'connue compte plus que la reputation d\'une marque. Mefie-toi des boutiques frauduleuses (site sans rapport avec ' +
+  'connue compte plus que la reputation d\'une marque. La couleur compte beaucoup : une couleur nettement differente ' +
+  '(marron fonce ou gris pour un pull blanc) donne une ressemblance de 4 au plus, un autre genre (femme pour homme) 3 au plus. ' +
+  'Mefie-toi des boutiques frauduleuses (site sans rapport avec ' +
   'la mode, titre spam avec un nom de celebrite) : marque-les suspect. Reponds en francais.';
 
 function classer_(produit, recolte, db) {

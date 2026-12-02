@@ -932,7 +932,8 @@ var FILTRES = [
 // moins de MIN_AFFICHES articles, on le baisse pour montrer ce qui ressemble le plus malgré tout.
 var MIN_AFFICHES = 3;
 // 03/12 : descendre jusqu'à 0 faisait remonter n'importe quoi (poignées de fenêtre…) : plancher à 5/10.
-var SEUILS = {rapport: [6, 5], moins: [6, 5], lu: [5], occasion: [5], tout: [0]};
+// 03/12 : à 5/10 sortaient des pulls marron foncé ou gris pour un pull blanc : plancher à 6/10.
+var SEUILS = {rapport: [7, 6], moins: [7, 6], lu: [6], occasion: [6], tout: [0]};
 function listeAdaptee(rec, filtre) {
   var s = SEUILS[filtre] || [0], l = [];
   for (var i = 0; i < s.length; i++) {
