@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 marque lisible 2';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 prix partout';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -36,6 +36,7 @@ var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (
 var ASSOUPLIR_MAX = 1;                 // 02/12 : 1 palier au plus (quota SerpApi epuise en un jour avec 3)
 var EXACTS_SANS_PRIX_MAX = 6;          // pages a photo exacte sans prix gardees (presse surtout)
 var CANDIDATS_MAX = 48;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
+var VERIF_APRES_MAX = 40;              // apres l'affichage : pages ouvertes pour lire prix et photo
 var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
@@ -1115,7 +1116,8 @@ function verifierRecherche_(id) {
   if (!rec) throw new Error('recherche introuvable');
   var tries = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || b.similarite - a.similarite; });
   // 02/12 : Brave ne donne pas toujours de vignette -> les cartes sans photo sont aussi ouvertes (og:image), 30 pages au plus
-  var cibles = tries.slice(0, VERIF_MAX).concat(tries.slice(VERIF_MAX).filter(function (c) { return !c.image; })).slice(0, VERIF_MAX + 14);
+  // 03/12 : sans prix, une carte ne sert a rien -> toutes les pages sans prix sont ouvertes (40 au plus, en parallele)
+  var cibles = tries.slice(0, VERIF_APRES_MAX);
   verifierPages_(cibles, function () { return true; }, cibles.length);
   cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; reprendPresse_(c); economie_(c, rec.produit); });
   // pages presse non ouvertes (au-dela de VERIF_MAX) : dans le doute, on les montre
