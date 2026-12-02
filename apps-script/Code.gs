@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-02 tenue';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-02 ergonomie';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -135,7 +135,7 @@ function testerSources_() {
   if (!cle) l.push('SerpApi : pas de cle SERPAPI_KEY dans les proprietes du script');
   else {
     l.push('SerpApi, requetes restantes ce mois : ' + majQuotaSerp_(cle));
-    var r = serpLot_(cle, [{engine: 'google_shopping', q: 'pull femme', gl: 'fr', hl: 'fr'}])[0];
+    var r = serpLot_(cle, [{engine: 'google_shopping', q: 'pull femme', gl: 'fr', hl: 'fr', safe: 'active'}])[0];
     consommeSerp_(1);
     l.push('Google Shopping « pull femme » : ' + (r.erreur ? 'ERREUR ' + r.erreur : lireShopping_(r.o).length + ' article(s) lus'));
     l.push('Detail : ' + JSON.stringify(DIAG_[0] || {}));
@@ -299,8 +299,13 @@ var SCHEMA_PIECES = {
       box_2d: {type: 'array', items: {type: 'integer'}, description: 'Cadre de la piece : [ymin, xmin, ymax, xmax] de 0 a 1000'}
     },
     required: ['nom', 'categorie', 'box_2d']
+  }},
+  visages: {type: 'array', description: 'Cadre de chaque visage visible', items: {
+    type: 'object',
+    properties: {box_2d: {type: 'array', items: {type: 'integer'}, description: '[ymin, xmin, ymax, xmax] de 0 a 1000'}},
+    required: ['box_2d']
   }}},
-  required: ['pieces']
+  required: ['pieces', 'visages']
 };
 function detecter_(photo) {
   photo = photoPropre_(photo);
@@ -312,7 +317,8 @@ function detecter_(photo) {
     texte: 'Liste chaque piece de mode bien visible : vetements, chaussures, sacs et accessoires (ceinture, lunettes, ' +
       'bijoux, chapeau, echarpe, montre). Une ligne par piece (les deux chaussures = une piece). Ignore les pieces ' +
       'coupees ou trop petites pour etre reconnues. Pour chacune, donne son cadre box_2d [ymin, xmin, ymax, xmax] ' +
-      'normalise de 0 a 1000. Au plus ' + PIECES_MAX + ' pieces, les plus visibles d\'abord.'});
+      'normalise de 0 a 1000. Au plus ' + PIECES_MAX + ' pieces, les plus visibles d\'abord. Donne aussi, dans visages, le cadre ' +
+      'box_2d de chaque visage humain visible (meme partiel), pour qu\'il soit floute ; liste vide s\'il n\'y en a pas.'});
   chrono_('detection', t);
   var pieces = ((r.json || {}).pieces || []).map(function (p) {
     var b = (Array.isArray(p.box_2d) ? p.box_2d : []).map(function (v) { return borne_(v, 0, 1000); });
@@ -322,7 +328,12 @@ function detecter_(photo) {
     return {nom: String(p.nom || p.categorie || 'piece').slice(0, 80), categorie: String(p.categorie || '').slice(0, 40),
       box: [y0, x0, y1, x1]};
   }).filter(Boolean).slice(0, PIECES_MAX);
-  return {pieces: pieces, chrono: CHRONO_};
+  var cadre = function (v) {
+    var b = (Array.isArray(v && v.box_2d) ? v.box_2d : []).map(function (x) { return borne_(x, 0, 1000); });
+    return b.length === 4 ? [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])] : null;
+  };
+  var visages = ((r.json || {}).visages || []).map(cadre).filter(Boolean).slice(0, 10);
+  return {pieces: pieces, visages: visages, chrono: CHRONO_};
 }
 
 // ---------------------------------------------------------------------------
@@ -336,13 +347,13 @@ function chercher_(produit, photo, db) {
 
   var serp = serpDispo_();
   DIAG_.push({quotaSerpApi: serp.cle ? serp.reste : 'pas de cle', image: produit.image ? 'oui' : 'non', requete: produit.requete || ''});
-  if (!serp.cle) notes.push('Google Lens et Shopping inactifs (pas de cle SerpApi).');
-  else if (serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE) notes.push('Quota SerpApi du mois epuise : recherche Gemini seule.');
+  if (!serp.cle) notes.push('Google Lens et Shopping inactifs (pas de clé SerpApi).');
+  else if (serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE) notes.push('Quota SerpApi du mois épuisé : recherche Gemini seule.');
   else {
     var imgUrl = produit.image, fichier = null;
     try {
       if (!imgUrl && photo) { var tf = Date.now(); fichier = photoPublique_(photo); imgUrl = fichier.url; chrono_("photoDrive", tf); }
-      if (!imgUrl) notes.push('Google Lens non lance : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vetement seul pour l\'activer.');
+      if (!imgUrl) notes.push('Google Lens non lancé : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vêtement seul pour l\'activer.');
       // Lens et Shopping partent en meme temps
       var lots = [];
       if (imgUrl) lots.push({nom: 'Google Lens', params: paramsLens_(imgUrl, pays), lire: lireLens_});
@@ -369,7 +380,7 @@ function chercher_(produit, photo, db) {
         cands = cands.concat(l2);
         sources.push('Shopping assoupli ' + n + ' « ' + pa.params.q + ' »' + (pa.params.max_price ? '' : ' sans plafond de prix') + ' (' + l2.length + ')');
       }
-      if (n) notes.push('Recherche assouplie en ' + n + ' palier(s) : les criteres stricts donnaient trop peu d\'articles.');
+      if (n) notes.push('Recherche assouplie en ' + n + ' palier(s) : les critères stricts donnaient trop peu d\'articles.');
       consommeSerp_(servis);
     } finally {
       if (fichier) { try { fichier.fichier.setTrashed(true); } catch (e2) {} }
@@ -390,9 +401,9 @@ function chercher_(produit, photo, db) {
   // autres sont verifies apres l'affichage (verifierRecherche_)
   var tv = Date.now(), v = verifierPages_(cands, function (c) { return c.origine === 'ia'; });
   chrono_('pagesIa', tv);
-  if (v.ecartes) notes.push(v.ecartes + ' article(s) propose(s) par l\'IA ecarte(s) : page introuvable.');
+  if (v.ecartes) notes.push(v.ecartes + ' article(s) proposé(s) par l\'IA écarté(s) : page introuvable.');
   cands = v.candidats.sort(function (a, b) { return (a.assoupli || 0) - (b.assoupli || 0); }).slice(0, CANDIDATS_MAX);
-  if (!cands.length && produit.requete) notes.push('Requete Shopping utilisee : « ' + produit.requete + ' ».');
+  if (!cands.length && produit.requete) notes.push('Requête Shopping utilisée : « ' + produit.requete + ' ».');
   return {candidats: cands, notes: notes, sources: sources};
 }
 
@@ -468,7 +479,7 @@ function lireSerp_(rep) {
 }
 // Lens renvoie aussi Pinterest, Instagram, des blogs... : seules les boutiques nous interessent.
 var HORS_BOUTIQUE = /(^|\.)(pinterest\.[a-z.]+|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|reddit\.com|x\.com|twitter\.com|wikipedia\.org|blogspot\.[a-z.]+|wordpress\.com|medium\.com|tumblr\.com|threads\.net|lemon8-app\.com|weheartit\.com)$/;
-function paramsLens_(imgUrl, pays) { return {engine: 'google_lens', type: 'visual_matches', url: imgUrl, hl: 'fr', country: pays}; }
+function paramsLens_(imgUrl, pays) { return {engine: 'google_lens', type: 'visual_matches', url: imgUrl, hl: 'fr', country: pays, safe: 'active'}; }
 function lireLens_(o) {
   return (o.visual_matches || []).filter(function (m) { return !HORS_BOUTIQUE.test(hote_(m.link)); }).slice(0, 24).map(function (m) {
     var pr = m.price || {};
@@ -476,10 +487,18 @@ function lireLens_(o) {
       prix: pr.extracted_value, devise: pr.currency, origine: 'lens', enStock: m.in_stock});
   }).filter(function (c) { return c.url && c.titre; });
 }
+// Plafond de prix : le budget de l'utilisateur s'il en a donne un (jamais assoupli), sinon le prix de
+// l'article de depart + 5 % (retire au 1er palier d'assouplissement).
+function budget_(produit) { var b = Number(produit.budget); return b > 0 ? Math.round(b) : 0; }
+function plafondPrix_(produit) {
+  var b = budget_(produit), ref = produit.prix > 0 && produit.devise === 'EUR' ? Math.ceil(produit.prix * 1.05) : 0;
+  return b && ref ? Math.min(b, ref) : b || ref || 0;
+}
 function paramsShopping_(produit, pays) {
   var q = (produit.requete + (produit.genre === 'femme' || produit.genre === 'homme' ? ' ' + produit.genre : '')).trim();
-  var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr'};
-  if (produit.prix > 0 && produit.devise === 'EUR') params.max_price = Math.ceil(produit.prix * 1.05);
+  var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', safe: 'active'};
+  var plafond = plafondPrix_(produit);
+  if (plafond) params.max_price = plafond;
   return params;
 }
 // Paliers d'assouplissement, du plus proche au plus large :
@@ -494,14 +513,15 @@ function paliersShopping_(produit, pays) {
     var k = norm_(q) + '|' + (plafond || '');
     if (!q || vus[k]) return;
     vus[k] = true;
-    var p = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr'};
+    var p = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', safe: 'active'};
     if (plafond) p.max_price = plafond;
     out.push({params: p});
   };
   vus[norm_(strict.q) + '|' + (strict.max_price || '')] = true;
-  ajoute(strict.q, null);
-  ajoute([produit.categorie, produit.couleur, g].filter(Boolean).join(' '), null);
-  ajoute([produit.categorie, g].filter(Boolean).join(' '), null);
+  var b = budget_(produit) || null; // le budget reste un plafond a tous les paliers
+  ajoute(strict.q, b);
+  ajoute([produit.categorie, produit.couleur, g].filter(Boolean).join(' '), b);
+  ajoute([produit.categorie, g].filter(Boolean).join(' '), b);
   return out;
 }
 // Selon la mise en page Google, les produits arrivent sous plusieurs cles.
@@ -721,7 +741,7 @@ function classer_(produit, recolte, db) {
     return o;
   });
 
-  var luNote = nonNotes ? 'Le classement IA n\'a pas note ' + nonNotes + ' article(s) sur ' + res.length + ' : gardes avec une ressemblance inconnue (5/10).' : '';
+  var luNote = nonNotes ? 'Le classement IA n\'a pas noté ' + nonNotes + ' article(s) sur ' + res.length + ' : gardés avec une ressemblance inconnue (5/10).' : '';
   DIAG_.push({classementIA: (r.modele || '') + ', ' + (res.length - nonNotes) + '/' + res.length + ' notes'});
   try {
     var refPrix = produit.prix > 0 ? produit.prix : 0;
@@ -733,7 +753,7 @@ function classer_(produit, recolte, db) {
     var nm = magasinsLu_(res, ordre, db) || '';
     luNote = [luNote, nm].filter(Boolean).join(' ');
     chrono_('magasins', tm);
-  } catch (err) { luNote = 'Magasins au Luxembourg non verifies : ' + err.message; }
+  } catch (err) { luNote = 'Magasins au Luxembourg non vérifiés : ' + err.message; }
   livraisonsLu_(res, notes, db);
 
   var rec = {
@@ -789,7 +809,7 @@ function magasinsLu_(res, ordre, db) {
     luParGemini_(aChercher.slice(0, 20), cache, maint);
   } else if (aChercher.length) {
     var serp = serpDispo_();
-    if (!serp.cle) note = 'Magasins au Luxembourg non verifies (pas de cle SerpApi).';
+    if (!serp.cle) note = 'Magasins au Luxembourg non vérifiés (pas de clé SerpApi).';
     else {
       var budget = Math.max(0, Math.min(LU_MAPS_MAX, serp.reste >= 0 ? serp.reste - SERP_RESERVE : LU_MAPS_MAX));
       var noms = aChercher.slice(0, budget);
@@ -799,7 +819,7 @@ function magasinsLu_(res, ordre, db) {
       });
       consommeSerp_(noms.length);
       var restent = aChercher.length - budget;
-      if (restent > 0) note = (note ? note + ' ' : '') + restent + ' enseigne(s) pas encore verifiee(s) au Luxembourg (elles le seront au fil des recherches).';
+      if (restent > 0) note = (note ? note + ' ' : '') + restent + ' enseigne(s) pas encore vérifiée(s) au Luxembourg (elles le seront au fil des recherches).';
     }
   }
   res.forEach(function (c) {

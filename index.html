@@ -7,150 +7,216 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <meta name="theme-color" content="#2b2340">
+<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   :root{
-    --bg:#f6f4f1; --card:#ffffff; --text:#1f1b2b; --muted:#6f6a78; --border:#e7e2dc;
-    --accent:#2b2340; --accent-light:#ece8f4; --gain:#1f7a4a; --gain-light:#e3f3ea;
-    --perte:#b4472d; --lu:#00a3e0; --lu-light:#e1f4fc; --warn:#8a6100; --warn-light:#fff4d6;
+    --bg:#f6f4f1; --card:#ffffff; --field:#ffffff; --ph:#ece8e2; --text:#1f1b2b; --muted:#6a6573; --border:#e5e0d9;
+    --accent:#2b2340; --accent-txt:#ffffff; --accent-light:#ece8f4; --lien:#4a3b8f;
+    --gain:#1f7a4a; --gain-light:#e3f3ea; --perte:#b4472d; --perte-light:#fbe9e4;
+    --lu-light:#e1f4fc; --lu-txt:#00628a; --warn:#7a5600; --warn-light:#fff4d6; --voile:rgba(255,255,255,.92);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#121019; --card:#1d1a27; --field:#26222f; --ph:#2a2636; --text:#eeebf5; --muted:#a8a2b6; --border:#332e40;
+      --accent:#a395f5; --accent-txt:#15121d; --accent-light:#2b2541; --lien:#c3b8ff;
+      --gain:#57c78b; --gain-light:#18352a; --perte:#f08d72; --perte-light:#3b211b;
+      --lu-light:#11303d; --lu-txt:#7fd3f3; --warn:#f0c766; --warn-light:#3a3017; --voile:rgba(29,26,39,.88);
+    }
   }
   *{box-sizing:border-box;}
   [hidden]{display:none !important;}
   body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
-    padding-bottom:calc(64px + env(safe-area-inset-bottom,0px));}
-  header{position:sticky;top:0;background:var(--accent);color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;z-index:5;}
-  header h1{font-size:1.15rem;margin:0;font-weight:700;letter-spacing:.01em;}
-  header .sub{font-size:0.78rem;opacity:0.8;margin-top:2px;}
+    padding-bottom:calc(70px + env(safe-area-inset-bottom,0px));-webkit-text-size-adjust:100%;}
+  a{color:var(--lien);}
+  header{position:sticky;top:0;background:#2b2340;color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;z-index:5;}
+  header h1{font-size:1.2rem;margin:0;font-weight:800;letter-spacing:.01em;}
+  header .sub{font-size:0.82rem;opacity:0.85;margin-top:2px;}
   main{padding:12px 16px 24px;max-width:680px;margin:0 auto;}
   .tab{display:none;} .tab.active{display:block;}
-  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px;}
-  h2{font-size:0.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 2px 8px;font-weight:600;}
-  textarea,input[type=text],select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);}
-  textarea{min-height:76px;resize:vertical;}
-  .row{display:flex;gap:8px;align-items:center;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;margin-bottom:12px;}
+  h2{font-size:0.82rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 2px 8px;font-weight:700;}
+  textarea,input[type=text],input[type=number],select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--border);
+    border-radius:12px;background:var(--field);color:var(--text);}
+  textarea{min-height:64px;resize:vertical;}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
   .row > *{min-width:0;}
-  button{font:inherit;cursor:pointer;}
-  button.primary{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px 16px;font-size:0.95rem;font-weight:600;width:100%;}
+  button{font:inherit;cursor:pointer;color:inherit;}
+  button.primary{background:var(--accent);color:var(--accent-txt);border:none;border-radius:12px;padding:14px 16px;font-size:1rem;font-weight:700;width:100%;min-height:48px;}
   button.primary:disabled{opacity:.5;}
-  button.secondary{background:var(--accent-light);color:var(--accent);border:none;border-radius:10px;padding:10px 14px;font-size:0.88rem;font-weight:600;}
-  button.link{background:none;border:none;color:var(--accent);padding:0;font-size:0.85rem;text-decoration:underline;}
-  .muted{color:var(--muted);font-size:0.82rem;}
-  .small{font-size:0.78rem;}
-  .piece-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--border);cursor:pointer;}
+  button.secondary{background:var(--accent-light);color:var(--lien);border:none;border-radius:12px;padding:11px 14px;font-size:0.92rem;font-weight:600;min-height:44px;}
+  button.link{background:none;border:none;color:var(--lien);padding:6px 0;font-size:0.9rem;text-decoration:underline;}
+  .muted{color:var(--muted);font-size:0.86rem;}
+  .small{font-size:0.82rem;}
+  .budget-ligne{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:0.92rem;}
+  .budget-ligne label{flex:1;}
+  .budget-ligne input{width:96px;flex:none;text-align:right;}
+  .photo-chip{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:0.9rem;}
+  .photo-chip img{width:48px;height:48px;object-fit:cover;border-radius:10px;border:1px solid var(--border);}
+  .astuce{font-size:0.82rem;color:var(--muted);margin-top:6px;line-height:1.35;}
+  .piece-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border);cursor:pointer;}
   .piece-row:first-child{border-top:none;}
-  .piece-row input{width:20px;height:20px;accent-color:var(--accent);flex:none;}
-  .piece-row img{width:56px;height:56px;object-fit:contain;background:#f1eee9;border-radius:8px;flex:none;}
-  .piece-row .nom{font-size:0.9rem;flex:1;min-width:0;}
-  #pieces button .etat{font-size:0.75rem;opacity:.75;}
-  .photo-chip{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:0.85rem;}
-  .photo-chip img{width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--border);}
+  .piece-row input{width:22px;height:22px;accent-color:var(--accent);flex:none;}
+  .piece-row img{width:60px;height:60px;object-fit:contain;background:var(--ph);border-radius:10px;flex:none;}
+  .piece-row .nom{font-size:0.95rem;flex:1;min-width:0;}
+  #pieces button .etat{font-size:0.8rem;opacity:.75;}
   .steps{list-style:none;margin:0;padding:0;}
-  .steps li{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:0.9rem;color:var(--muted);}
+  .steps li{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:0.95rem;color:var(--muted);}
   .steps li .dot{width:18px;height:18px;border-radius:50%;border:2px solid var(--border);flex:none;}
   .steps li.en-cours{color:var(--text);font-weight:600;}
   .steps li.en-cours .dot{border-color:var(--accent);border-top-color:transparent;animation:tourne 0.8s linear infinite;}
   .steps li.fait{color:var(--text);}
   .steps li.fait .dot{background:var(--gain);border-color:var(--gain);}
   @keyframes tourne{to{transform:rotate(360deg);}}
-  .erreur{background:#fdecea;color:#8c2b1a;border-radius:10px;padding:10px 12px;font-size:0.88rem;margin-bottom:12px;}
-  .source{display:flex;gap:12px;}
-  .source img,.res img.vignette{width:84px;height:104px;object-fit:cover;border-radius:10px;background:#eee;flex:none;}
-  .source .info{flex:1;min-width:0;}
-  .marque{font-size:0.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;}
-  .titre{font-size:0.95rem;font-weight:600;margin:2px 0 4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
-  .prix{font-size:1.15rem;font-weight:700;}
-  .comp{font-size:0.8rem;color:var(--muted);margin-top:4px;}
-  .filtres{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin:4px 0 10px;-webkit-overflow-scrolling:touch;}
-  .filtres button{flex:none;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:999px;padding:7px 12px;font-size:0.84rem;}
-  .filtres button.on{background:var(--accent);border-color:var(--accent);color:#fff;}
-  .res{display:flex;gap:12px;text-decoration:none;color:inherit;}
-  .res .info{flex:1;min-width:0;}
-  .ligne-prix{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
-  .badge{font-size:0.74rem;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;}
+  .erreur{background:var(--perte-light);color:var(--perte);border-radius:12px;padding:11px 13px;font-size:0.92rem;margin-bottom:12px;}
+  .source-mini{padding:0;}
+  .source-mini summary{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;list-style:none;font-size:0.92rem;}
+  .source-mini summary::-webkit-details-marker{display:none;}
+  .source-mini summary img{width:40px;height:48px;object-fit:cover;border-radius:8px;background:var(--ph);flex:none;}
+  .source-mini summary .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .source-mini summary .fl{color:var(--muted);font-size:0.8rem;flex:none;}
+  .source-mini[open] summary .fl{transform:rotate(180deg);}
+  .source-mini .plus{padding:0 12px 12px;font-size:0.9rem;line-height:1.4;}
+  .marque{font-size:0.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;}
+  .filtres{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px;}
+  .filtres button{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:8px 14px;font-size:0.92rem;min-height:40px;}
+  .filtres button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-txt);font-weight:700;}
+  .puce{display:inline-flex;align-items:center;gap:6px;background:var(--accent-light);color:var(--lien);border-radius:999px;padding:6px 6px 6px 12px;font-size:0.88rem;margin:0 0 10px;}
+  .puce button{border:none;background:none;font-size:1rem;width:30px;height:30px;color:inherit;}
+  .grille{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  @media (min-width:560px){ .grille{grid-template-columns:1fr 1fr 1fr;} }
+  .tuile{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;position:relative;cursor:pointer;}
+  .tuile .photo{aspect-ratio:3/4;background:var(--ph);position:relative;display:flex;align-items:center;justify-content:center;}
+  .tuile .photo img{width:100%;height:100%;object-fit:cover;display:block;}
+  .tuile .lettre{font-size:2rem;font-weight:800;color:var(--muted);}
+  .tuile .coeur{position:absolute;top:6px;right:6px;width:40px;height:40px;border-radius:50%;border:none;background:var(--voile);font-size:1.15rem;line-height:1;}
+  .tuile .eco{position:absolute;left:6px;bottom:6px;background:var(--gain);color:#fff;font-weight:800;font-size:0.82rem;padding:4px 9px;border-radius:999px;}
+  .tuile .lu-mini{position:absolute;left:6px;top:6px;background:var(--voile);border-radius:999px;font-size:0.78rem;padding:3px 8px;font-weight:700;color:var(--lu-txt);}
+  .tuile .txt{padding:8px 10px 11px;}
+  .tuile .p{font-size:1.08rem;font-weight:800;margin-top:2px;}
+  .tuile .s{font-size:0.82rem;color:var(--muted);margin-top:2px;}
+  .tuile.ecarte{opacity:.55;}
+  .badge{font-size:0.8rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;display:inline-block;}
   .badge.gain{background:var(--gain-light);color:var(--gain);}
-  .badge.perte{background:#fbe9e4;color:var(--perte);}
-  .badge.lu{background:var(--lu-light);color:#00628a;}
+  .badge.perte{background:var(--perte-light);color:var(--perte);}
+  .badge.lu{background:var(--lu-light);color:var(--lu-txt);}
   .badge.warn{background:var(--warn-light);color:var(--warn);}
-  .notes-ligne{font-size:0.8rem;color:var(--muted);margin-top:4px;}
-  .jauge{display:inline-flex;gap:2px;vertical-align:middle;margin-left:4px;}
-  .jauge i{width:6px;height:6px;border-radius:2px;background:var(--border);}
-  .jauge i.p{background:var(--accent);}
-  .raison{font-size:0.84rem;margin-top:6px;line-height:1.35;}
-  .pied{display:flex;justify-content:space-between;gap:8px;font-size:0.76rem;color:var(--muted);margin-top:8px;}
-  .pied span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .conseil{background:var(--accent-light);border-radius:12px;padding:10px 12px;font-size:0.86rem;margin-bottom:12px;line-height:1.4;}
-  .vide{text-align:center;color:var(--muted);padding:24px 8px;font-size:0.9rem;}
+  .conseil{background:var(--accent-light);border-radius:12px;padding:11px 13px;font-size:0.9rem;margin-bottom:12px;line-height:1.4;}
+  .alerte{background:var(--warn-light);color:var(--warn);border-radius:12px;padding:10px 13px;font-size:0.9rem;margin-bottom:10px;}
+  .vide{text-align:center;color:var(--muted);padding:24px 10px;font-size:0.95rem;line-height:1.45;}
+  .details-tech{margin-top:16px;font-size:0.82rem;color:var(--muted);}
+  .details-tech summary{cursor:pointer;padding:8px 0;}
   .histo{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border);cursor:pointer;}
   .histo:first-child{border-top:none;}
-  .histo img{width:44px;height:54px;object-fit:cover;border-radius:8px;background:#eee;flex:none;}
+  .histo img{width:46px;height:56px;object-fit:cover;border-radius:8px;background:var(--ph);flex:none;}
   .histo .info{flex:1;min-width:0;}
-  .histo .t{font-size:0.9rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .x{border:none;background:none;color:var(--muted);font-size:1.1rem;padding:6px;}
-  nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:6;}
-  nav button{flex:1;border:none;background:none;padding:10px 0 8px;font-size:0.74rem;color:var(--muted);position:relative;}
-  nav button .ico{display:block;font-size:1.2rem;margin-bottom:2px;}
-  nav button.on{color:var(--accent);font-weight:700;}
-  nav .pastille{position:absolute;top:6px;left:calc(50% + 8px);width:9px;height:9px;border-radius:50%;background:var(--perte);}
-  .kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border);font-size:0.88rem;}
+  .histo .t{font-size:0.95rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .x{border:none;background:none;color:var(--muted);font-size:1.15rem;width:44px;height:44px;flex:none;}
+  nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:6;}
+  nav button{flex:1;border:none;background:none;padding:9px 0 8px;font-size:0.76rem;color:var(--muted);position:relative;min-height:56px;}
+  nav button svg{display:block;margin:0 auto 3px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+  nav button.on{color:var(--lien);font-weight:700;}
+  nav button.on svg.plein{fill:currentColor;}
+  nav .pastille{position:absolute;top:7px;left:calc(50% + 9px);width:9px;height:9px;border-radius:50%;background:var(--perte);}
+  .kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border);font-size:0.9rem;}
   .kv:first-child{border-top:none;}
   .kv b{font-weight:600;text-align:right;}
+  .segments{display:flex;gap:6px;}
+  .segments button{flex:1;border:1px solid var(--border);background:var(--card);border-radius:12px;min-height:44px;font-size:0.92rem;}
+  .segments button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-txt);font-weight:700;}
+  .pref{margin-bottom:14px;}
+  .pref:last-child{margin-bottom:0;}
+  .pref > label,.pref > .lab{display:block;font-size:0.88rem;font-weight:600;margin-bottom:6px;}
   .nouv{padding:10px 0;border-top:1px solid var(--border);}
   .nouv:first-child{border-top:none;}
-  .nouv .t{font-weight:600;font-size:0.9rem;}
-  .nouv p{margin:4px 0;font-size:0.84rem;line-height:1.35;}
-  .alerte{background:var(--warn-light);color:#5a4300;border-radius:10px;padding:9px 12px;font-size:0.86rem;margin-bottom:8px;}
-  .overlay{position:fixed;inset:0;background:var(--bg);z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;}
+  .nouv .t{font-weight:600;font-size:0.92rem;}
+  .nouv p{margin:4px 0;font-size:0.86rem;line-height:1.35;}
+  details.avance > summary{cursor:pointer;font-size:0.95rem;font-weight:600;padding:12px 2px;color:var(--muted);}
+  .overlay{position:fixed;inset:0;background:var(--bg);z-index:40;display:flex;align-items:center;justify-content:center;padding:24px;}
   .overlay .card{max-width:420px;width:100%;}
-  .toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:#fff;
-    padding:9px 14px;border-radius:10px;font-size:0.86rem;z-index:30;max-width:90vw;}
+  .intro{text-align:center;}
+  .intro .emoji{font-size:3.2rem;margin:6px 0 10px;}
+  .intro h3{margin:0 0 8px;font-size:1.25rem;}
+  .intro p{margin:0 0 18px;line-height:1.45;color:var(--muted);}
+  .intro .points{display:flex;justify-content:center;gap:6px;margin-bottom:16px;}
+  .intro .points i{width:8px;height:8px;border-radius:50%;background:var(--border);}
+  .intro .points i.on{background:var(--accent);}
+  .feuille-fond{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30;display:flex;align-items:flex-end;justify-content:center;}
+  .feuille{background:var(--card);width:100%;max-width:680px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;
+    padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));position:relative;}
+  .feuille .grande{width:100%;max-height:48vh;object-fit:contain;background:var(--ph);display:block;}
+  .feuille .fermer{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;border:none;background:var(--voile);font-size:1.1rem;z-index:2;}
+  .feuille .corps{padding:14px 16px 0;}
+  .feuille .titre{font-size:1.05rem;font-weight:700;margin:3px 0 6px;line-height:1.3;}
+  .feuille .prix{font-size:1.5rem;font-weight:800;}
+  .feuille .lignes{margin:10px 0 0;padding:0;list-style:none;font-size:0.92rem;line-height:1.5;}
+  .feuille .lignes li{padding:3px 0;}
+  .feuille .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;}
+  .feuille .actions .primary{grid-column:1 / -1;}
+  .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:var(--bg);
+    padding:10px 15px;border-radius:12px;font-size:0.9rem;z-index:50;max-width:90vw;}
 </style>
 </head>
 <body>
 <header>
   <h1>Sosie</h1>
-  <div class="sub">Le même style, moins cher — et si possible au Luxembourg</div>
+  <div class="sub">Trouve le dupe : même style, moins cher</div>
 </header>
 
 <main>
   <!-- ===================== Chercher ===================== -->
   <section class="tab active" id="tab-chercher">
     <div class="card">
-      <textarea id="entree" placeholder="Colle le lien de l'article (ex. un jean Subdued), ou décris-le : « jean droit brut taille haute, toile épaisse »"></textarea>
-      <div class="row" style="margin-top:8px;">
-        <button class="secondary" id="btn-photo" type="button">📷 Photo ou capture</button>
+      <textarea id="entree" placeholder="Colle un lien (Zara, Sézane…) ou décris : « jean baggy bleu clair »"></textarea>
+      <div class="row" style="margin-top:10px;">
+        <button class="secondary" id="btn-coller" type="button" style="flex:1;">📋 Coller un lien</button>
+        <button class="secondary" id="btn-photo" type="button" style="flex:1;">📷 Photo</button>
         <input type="file" id="photo" accept="image/*" hidden>
-        <span class="muted small" style="flex:1;">facultatif</span>
       </div>
-      <div class="photo-chip" id="photo-chip" hidden>
-        <img id="photo-apercu" alt="">
-        <span style="flex:1;">Photo jointe</span>
-        <button class="link" id="photo-retirer" type="button">Retirer</button>
+      <div id="photo-bloc" hidden>
+        <div class="photo-chip">
+          <img id="photo-apercu" alt="">
+          <span style="flex:1;">Photo ajoutée</span>
+          <button class="link" id="photo-retirer" type="button">Retirer</button>
+        </div>
+        <div class="astuce">🙈 Les visages sont floutés avant la recherche. Le top : une photo du vêtement seul.</div>
       </div>
-      <button class="primary" id="btn-chercher" style="margin-top:12px;">Trouver des sosies</button>
+      <div class="budget-ligne">
+        <label for="budget">💸 Budget max <span class="muted">(facultatif)</span></label>
+        <input type="number" id="budget" inputmode="numeric" min="1" placeholder="—">
+        <span>€</span>
+      </div>
+      <button class="primary" id="btn-chercher" style="margin-top:14px;">Trouver des dupes</button>
     </div>
 
     <div class="card" id="tenue" hidden>
-      <div style="font-weight:600;">Tenue repérée : coche les pièces à chercher</div>
+      <div style="font-weight:700;">Tenue repérée : coche ce que tu veux</div>
       <div id="tenue-liste" style="margin-top:6px;"></div>
       <div class="muted small" id="tenue-cout" style="margin:8px 0 10px;"></div>
       <button class="primary" id="tenue-go">Chercher les pièces cochées</button>
-      <div style="text-align:center;margin-top:8px;"><button class="link" id="tenue-entiere">Chercher la photo comme un seul article</button></div>
+      <div style="text-align:center;margin-top:6px;"><button class="link" id="tenue-entiere">Chercher la photo comme un seul article</button></div>
     </div>
 
     <div class="filtres" id="pieces" hidden></div>
 
     <div class="card" id="progression" hidden>
-      <div id="progression-titre" style="font-weight:600;margin-bottom:4px;" hidden></div>
+      <div id="progression-titre" style="font-weight:700;margin-bottom:4px;" hidden></div>
       <ul class="steps">
         <li data-e="0"><span class="dot"></span>Lecture de l'article</li>
-        <li data-e="1"><span class="dot"></span>Recherche et comparaison (Google Lens, Shopping, Luxembourg)</li>
+        <li data-e="1"><span class="dot"></span>Recherche des dupes</li>
       </ul>
-      <div class="muted small" style="margin-top:6px;">Compte 20 secondes à 1 minute.</div>
+      <div class="muted small" id="attente-msg" style="margin-top:6px;">Compte 20 secondes à 1 minute.</div>
     </div>
 
     <div class="erreur" id="erreur" hidden></div>
     <div id="resultat"></div>
+  </section>
+
+  <!-- ===================== Coups de cœur ===================== -->
+  <section class="tab" id="tab-favoris">
+    <h2>Mes coups de cœur</h2>
+    <div id="favoris"></div>
   </section>
 
   <!-- ===================== Historique ===================== -->
@@ -161,54 +227,97 @@
 
   <!-- ===================== Réglages ===================== -->
   <section class="tab" id="tab-reglages">
-    <h2>Veille technologique</h2>
-    <div class="card" id="veille"></div>
-
-    <h2>Recherche</h2>
+    <h2>Mes préférences</h2>
     <div class="card">
-      <label class="muted small" for="pays">Boutiques en ligne de quel pays (Google Shopping et Lens)</label>
-      <select id="pays" style="margin-top:6px;">
-        <option value="fr">France</option>
-        <option value="be">Belgique</option>
-        <option value="de">Allemagne</option>
-        <option value="nl">Pays-Bas</option>
-        <option value="it">Italie</option>
-      </select>
-      <div class="muted small" style="margin-top:6px;">Google Shopping n'existe pas pour le Luxembourg : on cherche dans un pays voisin qui livre ici. Les magasins au Luxembourg sont vérifiés à part.</div>
+      <div class="pref">
+        <span class="lab">Je cherche surtout en rayon</span>
+        <div class="segments" id="pref-rayon">
+          <button data-v="femme">Femme</button><button data-v="homme">Homme</button><button data-v="">Les deux</button>
+        </div>
+      </div>
+      <div class="pref">
+        <label for="pref-taille">Ma taille <span class="muted">(pour penser à la vérifier)</span></label>
+        <input type="text" id="pref-taille" placeholder="ex. S, 36, 38 en chaussures" autocomplete="off">
+      </div>
+      <div class="pref">
+        <label for="pref-budget">Budget max par défaut</label>
+        <div class="row"><input type="number" id="pref-budget" inputmode="numeric" min="1" placeholder="aucun" style="flex:1;"><span>€</span></div>
+      </div>
+      <div class="pref">
+        <label for="pays">Boutiques en ligne de</label>
+        <select id="pays">
+          <option value="fr">France</option>
+          <option value="be">Belgique</option>
+          <option value="de">Allemagne</option>
+          <option value="nl">Pays-Bas</option>
+          <option value="it">Italie</option>
+        </select>
+        <div class="muted small" style="margin-top:6px;">Les magasins au Luxembourg sont vérifiés à part.</div>
+      </div>
     </div>
 
-    <h2>État</h2>
-    <div class="card" id="etat"></div>
-
-    <h2>Dépannage</h2>
-    <div class="card">
-      <div class="muted small">Fait un vrai appel à Google Shopping (« pull femme », 1 crédit SerpApi) et à Gemini, et montre la réponse brute.</div>
-      <button class="secondary" id="btn-tester" style="margin-top:10px;width:100%;">Tester les sources</button>
-      <pre id="test-sources" style="white-space:pre-wrap;font-size:0.76rem;margin:10px 0 0;" hidden></pre>
-      <button class="link" id="copier-test" style="margin-top:6px;" hidden>Copier le résultat</button>
+    <h2>Tes photos</h2>
+    <div class="card muted" style="line-height:1.45;">
+      Pour trouver les dupes, tes photos sont analysées par des services de Google (Gemini et Google Lens).
+      Les visages sont floutés par l'app avant la recherche, mais le repérage voit la photo une fois :
+      évite les photos où l'on te reconnaît, une photo du vêtement seul suffit.
     </div>
 
-    <h2>Depuis le partage de l'iPhone</h2>
-    <div class="card muted small">
-      Raccourci iOS : « Recevoir les URL de la feuille de partage » puis « Ouvrir l'URL »
-      <code id="raccourci-url"></code> suivie de l'URL reçue. Le lien s'ouvre dans Sosie et la recherche démarre seule.
-    </div>
+    <details class="avance">
+      <summary>Avancé</summary>
+      <h2>Veille technologique</h2>
+      <div class="card" id="veille"></div>
+
+      <h2>État</h2>
+      <div class="card" id="etat"></div>
+
+      <h2>Dépannage</h2>
+      <div class="card">
+        <div class="muted small">Fait un vrai appel à Google Shopping (« pull femme », 1 recherche) et à Gemini, et montre la réponse brute.</div>
+        <button class="secondary" id="btn-tester" style="margin-top:10px;width:100%;">Tester les sources</button>
+        <pre id="test-sources" style="white-space:pre-wrap;font-size:0.78rem;margin:10px 0 0;" hidden></pre>
+        <button class="link" id="copier-test" hidden>Copier le résultat</button>
+      </div>
+
+      <h2>Depuis le partage de l'iPhone</h2>
+      <div class="card muted small">
+        Raccourci iOS : « Recevoir les URL de la feuille de partage » puis « Ouvrir l'URL »
+        <code id="raccourci-url"></code> suivie de l'URL reçue. Le lien s'ouvre dans Sosie et la recherche démarre seule.
+      </div>
+      <div style="text-align:center;"><button class="link" id="revoir-intro">Revoir l'introduction</button></div>
+    </details>
   </section>
 </main>
 
 <nav>
-  <button class="on" data-tab="chercher"><span class="ico">🔍</span>Chercher</button>
-  <button data-tab="historique"><span class="ico">🕘</span>Historique</button>
-  <button data-tab="reglages"><span class="ico">⚙️</span>Réglages<span class="pastille" id="pastille" hidden></span></button>
+  <button class="on" data-tab="chercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Chercher</button>
+  <button data-tab="favoris"><svg class="plein" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>Coups de cœur</button>
+  <button data-tab="historique"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Historique</button>
+  <button data-tab="reglages"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages<span class="pastille" id="pastille" hidden></span></button>
 </nav>
 
 <div class="overlay" id="overlay-cle" hidden>
   <div class="card">
-    <p style="margin-top:0;font-weight:600;">Clé d'accès</p>
-    <p class="muted">Ouvrez le lien avec <code>#k=...</code>, ou collez la clé ci-dessous.</p>
-    <input type="text" id="cle-saisie" autocomplete="off">
-    <button class="primary" id="cle-ok" style="margin-top:10px;">Valider</button>
+    <p style="margin-top:0;font-weight:700;font-size:1.1rem;">Bienvenue sur Sosie 👋</p>
+    <p class="muted">Pour ouvrir l'app, utilise le lien d'invitation qu'on t'a envoyé. Tu peux aussi coller ici ton code d'accès.</p>
+    <input type="text" id="cle-saisie" autocomplete="off" placeholder="code d'accès">
+    <button class="primary" id="cle-ok" style="margin-top:10px;">Entrer</button>
   </div>
+</div>
+
+<div class="overlay" id="intro" hidden>
+  <div class="card intro">
+    <div class="points" id="intro-points"></div>
+    <div class="emoji" id="intro-emoji"></div>
+    <h3 id="intro-titre"></h3>
+    <p id="intro-texte"></p>
+    <button class="primary" id="intro-suite"></button>
+    <button class="link" id="intro-passer">Passer</button>
+  </div>
+</div>
+
+<div class="feuille-fond" id="feuille-fond" hidden>
+  <div class="feuille" id="feuille" role="dialog" aria-modal="true"></div>
 </div>
 
 <script>
@@ -232,6 +341,7 @@ function prixTxt(v, devise) {
   try { return new Intl.NumberFormat('fr-FR', {style: 'currency', currency: d, maximumFractionDigits: v % 1 ? 2 : 0}).format(v); }
   catch (e) { return v + ' ' + d; }
 }
+function eurosRonds(v) { return prixTxt(Math.round(v), 'EUR'); }
 function hote(u) { var m = String(u || '').match(/^https?:\/\/([^\/?#]+)/i); return m ? m[1].replace(/^www\./, '') : ''; }
 function dateTxt(iso) {
   if (!iso) return '';
@@ -244,6 +354,18 @@ function toast(m) {
   if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
   t.textContent = m; t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, 3200);
+}
+// Messages d'erreur compréhensibles (le message technique reste dans « Détails »).
+function messageAmi(m) {
+  m = String(m || '');
+  if (/pas de réseau/.test(m)) return 'Pas de connexion internet. Réessaie quand tu as du réseau.';
+  if (/ne répond pas|n'a pas fini/.test(m)) return 'Le serveur met trop de temps. Réessaie dans un instant (ou regarde l\'Historique dans quelques minutes).';
+  if (/limite de .* recherches/.test(m)) return 'Trop de recherches aujourd\'hui. Réessaie demain !';
+  if (/quota|surcharge/.test(m)) return 'Les services sont débordés. Réessaie dans un moment.';
+  if (/cle invalide/.test(m)) return 'Accès refusé : rouvre le lien d\'invitation.';
+  if (/refuse la lecture/.test(m)) return 'Ce site bloque la lecture de sa page. Ajoute une capture du vêtement ou décris-le en quelques mots.';
+  if (/colle un lien/.test(m)) return 'Colle un lien, décris le vêtement ou ajoute une photo.';
+  return 'Oups, la recherche n\'a pas abouti (' + m + ').';
 }
 
 // ---------------------------------------------------------------------------
@@ -277,10 +399,15 @@ function appel(fn, args, delai) {
 }
 
 // ---------------------------------------------------------------------------
-// État
+// État, préférences (gardées sur l'appareil : chacun les siennes), coups de cœur
 // ---------------------------------------------------------------------------
 var ETAT = null, PHOTO = null, REC = null, FILTRE = lsGet('so-filtre') || 'rapport', EN_COURS = false;
 try { ETAT = JSON.parse(lsGet('so-etat') || 'null'); } catch (e) {}
+var PREFS = {budget: 0, rayon: '', taille: ''};
+try { PREFS = Object.assign(PREFS, JSON.parse(lsGet('so-prefs') || '{}')); } catch (e) {}
+function majPrefs(p) { PREFS = Object.assign(PREFS, p); lsSet('so-prefs', JSON.stringify(PREFS)); }
+var FAVORIS = [];
+try { FAVORIS = JSON.parse(lsGet('so-favoris') || '[]'); } catch (e) {}
 
 function majEtat(e) {
   if (!e) return;
@@ -297,6 +424,7 @@ function onglet(nom) {
   document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.id === 'tab-' + nom); });
   document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === nom); });
   window.scrollTo(0, 0);
+  if (nom === 'favoris') rendreFavoris();
   if (nom === 'reglages' && ETAT && ETAT.veille && !ETAT.veille.vue) {
     appel('veilleVue').then(majEtat).catch(function () {});
   }
@@ -304,8 +432,17 @@ function onglet(nom) {
 document.querySelectorAll('nav button').forEach(function (b) { b.onclick = function () { onglet(b.dataset.tab); }; });
 
 // ---------------------------------------------------------------------------
-// Photo : réduite à 1024 px en JPEG avant envoi
+// Saisie : coller un lien, photo (réduite à 1024 px), budget
 // ---------------------------------------------------------------------------
+$('btn-coller').onclick = function () {
+  var ok = function (t) {
+    t = String(t || '').trim();
+    if (!t) { toast('Rien à coller : copie d\'abord le lien de l\'article'); return; }
+    $('entree').value = t;
+  };
+  try { navigator.clipboard.readText().then(ok, function () { toast('Appuie longuement dans le champ puis « Coller »'); $('entree').focus(); }); }
+  catch (e) { toast('Appuie longuement dans le champ puis « Coller »'); $('entree').focus(); }
+};
 $('btn-photo').onclick = function () { $('photo').click(); };
 $('photo').onchange = function () {
   var f = this.files && this.files[0];
@@ -319,17 +456,20 @@ $('photo').onchange = function () {
     var data = c.toDataURL('image/jpeg', 0.85);
     PHOTO = {data: data.split(',')[1], type: 'image/jpeg'};
     $('photo-apercu').src = data;
-    $('photo-chip').hidden = false;
+    $('photo-bloc').hidden = false;
+    $('tenue').hidden = true;
     URL.revokeObjectURL(url);
   };
   img.onerror = function () { toast('Photo illisible'); };
   img.src = url;
   this.value = '';
 };
-$('photo-retirer').onclick = function () { PHOTO = null; $('photo-chip').hidden = true; $('tenue').hidden = true; };
+$('photo-retirer').onclick = function () { PHOTO = null; $('photo-bloc').hidden = true; $('tenue').hidden = true; };
+if (PREFS.budget > 0) $('budget').value = PREFS.budget;
+function budgetSaisi() { var b = Math.round(Number($('budget').value)); return b > 0 ? b : 0; }
 
 // ---------------------------------------------------------------------------
-// Recherche : 3 appels successifs (chacun reste sous la limite de temps d'Apps Script)
+// Recherche
 // ---------------------------------------------------------------------------
 function etape(n) {
   document.querySelectorAll('.steps li').forEach(function (li) {
@@ -337,7 +477,17 @@ function etape(n) {
     li.className = e < n ? 'fait' : e === n ? 'en-cours' : '';
   });
 }
-// Même lien cherché il y a moins de 7 jours : on rouvre le résultat (instantané, aucun crédit).
+// Messages qui tournent pendant l'attente
+var ATTENTE = ['On fouille les boutiques…', 'On compare les matières et les coupes…', 'On regarde ce qui existe au Luxembourg…',
+  'On chasse les bons plans…', 'Encore quelques secondes…'];
+var attenteT = null;
+function attente(oui) {
+  clearInterval(attenteT);
+  var i = 0;
+  $('attente-msg').textContent = 'Compte 20 secondes à 1 minute.';
+  if (oui) attenteT = setInterval(function () { $('attente-msg').textContent = ATTENTE[i++ % ATTENTE.length]; }, 4000);
+}
+// Même lien cherché il y a moins de 7 jours : on rouvre le résultat (instantané).
 var DEJA_JOURS = 7;
 function sansSuivi(u) { return String(u || '').replace(/[?#].*$/, '').replace(/\/$/, '').toLowerCase(); }
 function dejaCherche(url) {
@@ -356,7 +506,6 @@ function garderEcran(oui) {
     } else if (!oui && VEILLE_ECRAN) { VEILLE_ECRAN.release().catch(function () {}); VEILLE_ECRAN = null; }
   } catch (e) {}
 }
-// Le verrou saute quand on quitte l'app : on le reprend au retour si une recherche tourne encore.
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && EN_COURS) garderEcran(true); });
 // Coupure réseau passagère (signal faible) : jusqu'à 2 nouveaux essais avant d'abandonner.
 function appelRetente(fn, args, delai) {
@@ -371,25 +520,34 @@ function appelRetente(fn, args, delai) {
 function debutRecherche() {
   EN_COURS = true;
   garderEcran(true);
+  attente(true);
   $('btn-chercher').disabled = true;
   $('erreur').hidden = true;
 }
 function finRecherche() {
   EN_COURS = false;
   garderEcran(false);
+  attente(false);
   $('btn-chercher').disabled = false;
   $('progression').hidden = true;
   $('progression-titre').hidden = true;
 }
+function montrerErreur(prefixe, e) {
+  $('erreur').textContent = (prefixe ? prefixe + ' : ' : '') + messageAmi(e && e.message);
+  $('erreur').hidden = false;
+}
 // Un article : lecture puis recherche + comparaison. Rend la recherche (rec) ou une erreur.
-function chercherUn(entree, photo, visible) {
+function chercherUn(entree, photo, visible, budget) {
   $('progression').hidden = false;
   etape(0);
   var produit, t0 = Date.now(), tA = 0;
   return appelRetente('analyser', [entree], 120000).then(function (p) {
     produit = p;
     tA = Date.now();
-    if (!visible || visible()) $('resultat').innerHTML = carteSource(p);
+    // préférences de la personne : rayon si l'article n'en dit rien, budget
+    if (PREFS.rayon && ['femme', 'homme'].indexOf(p.genre) < 0) p.genre = PREFS.rayon;
+    if (budget > 0) p.budget = budget;
+    if (!visible || visible()) $('resultat').innerHTML = carteSource(p, null);
     etape(1);
     // Apps Script coupe a 6 min : on attend jusqu'a 5 min 30, puis on surveille l'historique
     return appel('trouver', [p, photo], 330000).catch(function (e) {
@@ -399,84 +557,115 @@ function chercherUn(entree, photo, visible) {
   }).then(function (rec) {
     etape(2);
     rec.tempsApp = {lecture: tA - t0, recherche: Date.now() - tA, lectureDetail: produit.chrono || {}};
+    if (budget > 0) { rec.produit.budget = budget; }
     return rec;
   });
 }
 function lancer(force) {
   if (EN_COURS) return;
   var brut = $('entree').value.trim();
-  if (!brut && !PHOTO) { toast('Colle un lien, décris l\'article ou ajoute une photo'); return; }
+  if (!brut && !PHOTO) { toast('Colle un lien, décris le vêtement ou ajoute une photo'); return; }
   var m = brut.match(/https?:\/\/\S+/);
   var entree = {url: m ? m[0] : '', texte: m ? brut.replace(m[0], '').trim() : brut, photo: PHOTO};
-  // Photo seule (ni lien ni texte) : on regarde d'abord si c'est une tenue de plusieurs pièces.
-  if (PHOTO && !entree.url && !entree.texte && force !== 'unique') { detecterTenue(); return; }
+  // Photo : on floute d'abord les visages (et on repère les pièces d'une tenue) avant toute recherche.
+  if (PHOTO && !PHOTO.preparee) { preparerPhoto(force, !entree.url && !entree.texte); return; }
   var deja = force !== true && !entree.texte && !PHOTO ? dejaCherche(entree.url) : null;
   if (deja) {
     $('erreur').hidden = true;
-    appel('recherche', [deja.id]).then(function (rec) { REC = rec; REC.dejaVu = true; rendreResultat(); verifierPrix(); })
+    appel('recherche', [deja.id]).then(function (rec) { REC = rec; REC.dejaVu = true; rendreResultat(); allerAuxResultats(); verifierPrix(); })
       .catch(function () { lancer(true); });
     return;
   }
+  var budget = budgetSaisi();
   TENUE = null; $('pieces').hidden = true; $('tenue').hidden = true;
   debutRecherche();
   REC = null;
   $('resultat').innerHTML = '';
-  chercherUn(entree, PHOTO).then(function (rec) {
+  chercherUn(entree, PHOTO, null, budget).then(function (rec) {
     REC = rec;
     rendreResultat();
+    allerAuxResultats();
     verifierPrix();
     charger();
-  }).catch(function (e) {
-    $('erreur').textContent = 'Recherche interrompue : ' + e.message;
-    $('erreur').hidden = false;
-  }).then(finRecherche);
+  }).catch(function (e) { montrerErreur('', e); }).then(finRecherche);
 }
-$('btn-chercher').onclick = lancer;
+$('btn-chercher').onclick = function () { lancer(); };
 
 // ---------------------------------------------------------------------------
-// Mode tenue : Gemini repère les pièces (vêtements, chaussures, sac, accessoires), on découpe la
-// photo autour de chacune, l'utilisateur coche, puis une recherche par pièce, l'une après l'autre.
+// Photo : Gemini repère les visages (floutés ici, en mosaïque, avant tout envoi pour la recherche) et
+// les pièces d'une tenue (vêtements, chaussures, sac, accessoires). Tenue de 2 pièces ou plus : on
+// découpe la photo, la personne coche, puis une recherche par pièce, l'une après l'autre.
 // ---------------------------------------------------------------------------
 var PIECES = [], TENUE = null, PIECE_ACTIVE = 0;
-function decouper(src, box) {
-  return new Promise(function (ok) {
-    var img = new Image();
-    img.onload = function () {
-      var W = img.naturalWidth, H = img.naturalHeight;
-      var y0 = box[0] / 1000 * H, x0 = box[1] / 1000 * W, y1 = box[2] / 1000 * H, x1 = box[3] / 1000 * W;
-      var mx = (x1 - x0) * 0.08, my = (y1 - y0) * 0.08; // un peu de marge autour de la pièce
-      x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my); x1 = Math.min(W, x1 + mx); y1 = Math.min(H, y1 + my);
-      var w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round(y1 - y0));
-      var c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      c.getContext('2d').drawImage(img, x0, y0, w, h, 0, 0, w, h);
-      var d = c.toDataURL('image/jpeg', 0.9);
-      ok({data: d.split(',')[1], type: 'image/jpeg', apercu: d});
-    };
-    img.onerror = function () { ok(null); };
-    img.src = src;
+function chargerImage(src) {
+  return new Promise(function (ok) { var img = new Image(); img.onload = function () { ok(img); }; img.onerror = function () { ok(null); }; img.src = src; });
+}
+function cadrePx(box, W, H, marge) {
+  var y0 = box[0] / 1000 * H, x0 = box[1] / 1000 * W, y1 = box[2] / 1000 * H, x1 = box[3] / 1000 * W;
+  var mx = (x1 - x0) * marge, my = (y1 - y0) * marge;
+  x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my); x1 = Math.min(W, x1 + mx); y1 = Math.min(H, y1 + my);
+  return {x: x0, y: y0, w: Math.max(1, Math.round(x1 - x0)), h: Math.max(1, Math.round(y1 - y0))};
+}
+// Mosaïque (pas de filtre de flou : non pris en charge par Safari sur canvas)
+function flouterVisages(src, visages) {
+  if (!visages || !visages.length) return Promise.resolve(null);
+  return chargerImage(src).then(function (img) {
+    if (!img) return null;
+    var W = img.naturalWidth, H = img.naturalHeight, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    visages.forEach(function (v) {
+      var r = cadrePx(v, W, H, 0.25), pw = 5, ph = Math.max(5, Math.round(5 * r.h / r.w)); // ~5 gros pavés : visage méconnaissable
+      var t = document.createElement('canvas'); t.width = pw; t.height = ph;
+      t.getContext('2d').drawImage(c, r.x, r.y, r.w, r.h, 0, 0, pw, ph);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(t, 0, 0, pw, ph, r.x, r.y, r.w, r.h);
+      g.imageSmoothingEnabled = true;
+    });
+    return c.toDataURL('image/jpeg', 0.88);
   });
 }
-function detecterTenue() {
+function decouper(src, box) {
+  return chargerImage(src).then(function (img) {
+    if (!img) return null;
+    var r = cadrePx(box, img.naturalWidth, img.naturalHeight, 0.08), c = document.createElement('canvas');
+    c.width = r.w; c.height = r.h;
+    c.getContext('2d').drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    var d = c.toDataURL('image/jpeg', 0.9);
+    return {data: d.split(',')[1], type: 'image/jpeg', apercu: d};
+  });
+}
+function preparerPhoto(force, photoSeule) {
   debutRecherche();
   TENUE = null; $('pieces').hidden = true; $('resultat').innerHTML = '';
   $('progression').hidden = false;
-  $('progression-titre').textContent = 'Repérage des pièces de la photo…';
+  $('progression-titre').textContent = photoSeule ? 'Repérage des pièces de la photo…' : 'Préparation de la photo…';
   $('progression-titre').hidden = false;
   etape(-1);
-  var src = 'data:' + PHOTO.type + ';base64,' + PHOTO.data;
+  var pieces = [];
   appelRetente('detecter', [PHOTO], 60000).then(function (r) {
-    var p = (r && r.pieces) || [];
-    if (p.length < 2) return null; // une seule pièce : recherche normale sur la photo entière
-    return Promise.all(p.map(function (x) { return decouper(src, x.box); })).then(function (crops) {
-      return p.map(function (x, i) { return {nom: x.nom, categorie: x.categorie, photo: crops[i]}; })
+    r = r || {};
+    pieces = r.pieces || [];
+    return flouterVisages('data:' + PHOTO.type + ';base64,' + PHOTO.data, r.visages).then(function (flou) {
+      if (flou) {
+        PHOTO = {data: flou.split(',')[1], type: 'image/jpeg'};
+        $('photo-apercu').src = flou;
+        toast('🙈 Visage flouté');
+      }
+    });
+  }).catch(function () {}).then(function () {
+    PHOTO.preparee = true;
+    if (!photoSeule || force === 'unique' || pieces.length < 2) return null;
+    var src = 'data:' + PHOTO.type + ';base64,' + PHOTO.data;
+    return Promise.all(pieces.map(function (x) { return decouper(src, x.box); })).then(function (crops) {
+      return pieces.map(function (x, i) { return {nom: x.nom, categorie: x.categorie, photo: crops[i]}; })
         .filter(function (x) { return x.photo; });
     });
-  }).catch(function () { return null; }).then(function (pieces) {
+  }).then(function (choix) {
     finRecherche();
-    if (!pieces || pieces.length < 2) { lancer('unique'); return; }
-    PIECES = pieces;
-    afficherChoix();
+    if (choix && choix.length >= 2) { PIECES = choix; afficherChoix(); return; }
+    lancer(force === true ? true : 'unique');
   });
 }
 function afficherChoix() {
@@ -492,9 +681,9 @@ function piecesCochees() {
   return [].slice.call(document.querySelectorAll('#tenue-liste input:checked')).map(function (c) { return PIECES[Number(c.dataset.i)]; });
 }
 function majCout() {
-  var n = piecesCochees().length, reste = ETAT && ETAT.config && ETAT.config.serpReste;
-  $('tenue-cout').textContent = n ? n + ' pièce' + (n > 1 ? 's' : '') + ' : environ ' + (2 * n) + ' à ' + (5 * n) +
-    ' crédits SerpApi' + (reste >= 0 ? ' (' + reste + ' restants ce mois)' : '') + ', une recherche après l\'autre.' : 'Coche au moins une pièce.';
+  var n = piecesCochees().length;
+  $('tenue-cout').textContent = n ? n + ' pièce' + (n > 1 ? 's' : '') + ' = ' + n + ' recherche' + (n > 1 ? 's' : '') +
+    ', l\'une après l\'autre (environ 1 min chacune).' : 'Coche au moins une pièce.';
   $('tenue-go').disabled = !n;
 }
 $('tenue-entiere').onclick = function () { $('tenue').hidden = true; lancer('unique'); };
@@ -502,6 +691,7 @@ $('tenue-go').onclick = function () {
   var choix = piecesCochees();
   if (!choix.length || EN_COURS) return;
   $('tenue').hidden = true;
+  var budget = budgetSaisi();
   TENUE = choix.map(function (p) { return {nom: p.nom, photo: p.photo, etat: 'attente'}; });
   PIECE_ACTIVE = 0;
   debutRecherche();
@@ -514,13 +704,12 @@ $('tenue-go').onclick = function () {
     rendrePieces();
     $('progression-titre').textContent = 'Pièce ' + (i + 1) + '/' + TENUE.length + ' : ' + t.nom;
     $('progression-titre').hidden = false;
-    chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }).then(function (rec) {
+    chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }, budget).then(function (rec) {
       t.rec = rec; t.etat = 'fait';
     }).catch(function (e) {
       t.erreur = e.message; t.etat = 'erreur';
     }).then(function () {
-      // on montre la première pièce terminée sans attendre les autres
-      if (i === PIECE_ACTIVE) montrerPiece(i);
+      if (i === PIECE_ACTIVE) { montrerPiece(i); if (i === 0) allerAuxResultats(); }
       suivante(i + 1);
     });
   };
@@ -549,12 +738,11 @@ function montrerPiece(i) {
     REC = null;
     $('resultat').innerHTML = '<div class="card vide">La recherche de cette pièce n\'a pas abouti.<br>' +
       '<button class="secondary" id="reessayer" style="margin-top:10px;">Réessayer cette pièce</button></div>';
-    $('erreur').textContent = t.nom + ' : ' + t.erreur; $('erreur').hidden = false;
+    montrerErreur(t.nom, {message: t.erreur});
     $('reessayer').onclick = function () { reessayerPiece(i); };
   }
   else { REC = null; $('resultat').innerHTML = '<div class="card vide">Recherche de cette pièce ' + (t.etat === 'en cours' ? 'en cours' : 'à venir') + '…</div>'; }
 }
-
 function reessayerPiece(i) {
   if (EN_COURS) { toast('Une recherche est déjà en cours'); return; }
   var t = TENUE[i];
@@ -563,7 +751,7 @@ function reessayerPiece(i) {
   montrerPiece(i);
   $('progression-titre').textContent = 'Pièce : ' + t.nom;
   $('progression-titre').hidden = false;
-  chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }).then(function (rec) {
+  chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }, budgetSaisi()).then(function (rec) {
     t.rec = rec; t.etat = 'fait';
   }).catch(function (e) {
     t.erreur = e.message; t.etat = 'erreur';
@@ -578,7 +766,7 @@ function reessayerPiece(i) {
 // On le relit toutes les 15 s pendant 3 min.
 function attendreHistorique(produit, depuis) {
   var fin = Date.now() + 180000;
-  $('erreur').textContent = 'Le serveur met plus de temps que prévu : je surveille l\'historique…';
+  $('erreur').textContent = 'Ça prend plus de temps que prévu : je surveille l\'historique…';
   $('erreur').hidden = false;
   return new Promise(function (ok, non) {
     (function tour() {
@@ -601,12 +789,13 @@ function attendreHistorique(produit, depuis) {
 var VERIF_EN_COURS = '';
 function verifierPrix() {
   var rec = REC;
-  if (!rec || rec.verifie || !(rec.aVerifier > 0) || VERIF_EN_COURS === rec.id) return;
+  if (!rec || !rec.id || rec.verifie || !(rec.aVerifier > 0) || VERIF_EN_COURS === rec.id) return;
   VERIF_EN_COURS = rec.id;
   rendreResultat();
   appel('verifier', [rec.id], 150000).then(function (v) {
     if (!REC || REC.id !== v.id) return;
     v.dejaVu = REC.dejaVu; v.tempsApp = REC.tempsApp;
+    if (REC.produit.budget) v.produit.budget = REC.produit.budget;
     REC = v;
   }).catch(function () {}).then(function () {
     VERIF_EN_COURS = '';
@@ -619,14 +808,14 @@ function diagnostic(rec) {
   return JSON.stringify({
     version: rec.version || '(serveur ancien)',
     date: rec.date,
-    article: {site: hote(p.url), nom: p.nom, prix: p.prix, prixVerifie: p.prixVerifie, image: !!p.image, requete: p.requete, categorie: p.categorie, couleur: p.couleur, lecture: p.lecture},
+    article: {site: hote(p.url), nom: p.nom, prix: p.prix, prixVerifie: p.prixVerifie, image: !!p.image, requete: p.requete, categorie: p.categorie, couleur: p.couleur, budget: p.budget || 0, lecture: p.lecture},
     sources: rec.sources, notes: rec.notes, appels: rec.diag,
     resultats: (rec.resultats || []).length, gardes: (rec.resultats || []).filter(function (r) { return r.garder; }).length,
     temps: rec.chrono
   }, null, 1);
 }
-function copier(texte) {
-  var ok = function () { toast('Diagnostic copié : colle-le dans la conversation'); };
+function copier(texte, message) {
+  var ok = function () { toast(message || 'Copié : colle-le dans la conversation'); };
   var secours = function () {
     var t = document.createElement('textarea');
     t.value = texte; document.body.appendChild(t); t.select();
@@ -650,19 +839,37 @@ function ligneTemps(rec) {
 }
 
 // ---------------------------------------------------------------------------
+// Libellés lisibles
+// ---------------------------------------------------------------------------
+function libSim(n) { return n >= 8 ? 'Quasi identique' : n >= 6 ? 'Très ressemblant' : n >= 4 ? 'Assez proche' : 'Style différent'; }
+function libQual(n) { return n >= 8 ? 'Excellente qualité' : n >= 6 ? 'Bonne qualité' : n >= 4 ? 'Qualité correcte' : 'Qualité basique'; }
+function prixAff(r) { return (r.prix > 0 && !r.prixVerifie ? '~' : '') + prixTxt(r.prix, r.devise); }
+function avisTxt(a) {
+  var m = String(a || '').match(/([\d.]+)\/5\s*\((\d+)/);
+  return m ? '★ ' + String(m[1]).replace('.', ',') + ' · ' + m[2] + ' avis' : '';
+}
+var SECONDE_MAIN = /vinted|vestiaire|ebay|leboncoin|depop|videdressing|vide-dressing|micolet|percentil|backmarket|label-emmaus|patatam|kiabi-seconde|seconde/i;
+function estOccasion(r) { return !!(r.occasion || r.note === 'occasion' || SECONDE_MAIN.test(hote(r.url) + ' ' + (r.marchand || ''))); }
+function lienLibelle(r) {
+  var h = hote(r.url);
+  return /(^|\.)google\./.test(h) ? 'Voir les boutiques' : 'Voir sur ' + (r.marchand || h);
+}
+
+// ---------------------------------------------------------------------------
 // Affichage du résultat
 // ---------------------------------------------------------------------------
-function carteSource(p) {
+// Article de départ replié en une ligne (on le déplie pour voir les détails et le conseil)
+function carteSource(p, conseil) {
   var img = urlSure(p.image);
-  return '<h2>Article de départ</h2><div class="card"><div class="source">' +
-    (img ? '<img src="' + esc(img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
-    '<div class="info"><div class="marque">' + esc(p.marque || 'Marque inconnue') + '</div>' +
-    '<div class="titre">' + esc(p.nom) + '</div>' +
-    '<div class="prix">' + prixTxt(p.prix, p.devise) + (p.prix && !p.prixVerifie ? ' <span class="badge warn">estimé</span>' : '') + '</div>' +
-    (p.composition ? '<div class="comp">' + esc(p.composition) + '</div>' : '') +
-    (p.qualite ? '<div class="comp">' + esc(p.qualite) + '</div>' : '') +
-    (urlSure(p.url) ? '<div style="margin-top:6px;"><a class="small" href="' + esc(p.url) + '" target="_blank" rel="noopener">Voir l\'article</a></div>' : '') +
-    '</div></div></div>';
+  var plus = (p.composition ? '<div>🧵 ' + esc(p.composition) + '</div>' : '') +
+    (p.qualite ? '<div class="muted small" style="margin-top:4px;">' + esc(p.qualite) + '</div>' : '') +
+    (conseil ? '<div class="conseil" style="margin:10px 0 0;">💡 ' + esc(conseil) + '</div>' : '') +
+    (urlSure(p.url) ? '<div style="margin-top:8px;"><a href="' + esc(p.url) + '" target="_blank" rel="noopener">Voir l\'article d\'origine</a></div>' : '');
+  return '<details class="card source-mini"><summary>' +
+    (img ? '<img src="' + esc(img) + '" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') +
+    '<span class="t">Pour : <b>' + esc(p.nom) + '</b>' + (p.marque ? ' · ' + esc(p.marque) : '') +
+    (p.prix > 0 ? ' · ' + (p.prixVerifie ? '' : '~') + prixTxt(p.prix, p.devise) : '') + '</span>' +
+    (plus ? '<span class="fl">▼</span>' : '') + '</summary>' + (plus ? '<div class="plus">' + plus + '</div>' : '') + '</details>';
 }
 
 // Rapport qualité/prix : note (60 % qualité, 40 % ressemblance) rapportée au prix relatif.
@@ -672,15 +879,16 @@ function rapport(r, prixRef) {
   return note / Math.sqrt(r.prix / (prixRef > 0 ? prixRef : r.prix));
 }
 var FILTRES = [
-  {k: 'rapport', t: 'Meilleur rapport qualité/prix'},
-  {k: 'moins', t: 'Moins cher'},
-  {k: 'lu', t: '🇱🇺 Luxembourg'},
+  {k: 'rapport', t: '💸 Bon plan'},
+  {k: 'moins', t: '🏷️ Moins cher'},
+  {k: 'lu', t: '🇱🇺 Près de moi'},
+  {k: 'occasion', t: '♻️ Seconde main', siPresent: true},
   {k: 'tout', t: 'Tout'}
 ];
 // Assouplissement de l'affichage (choix du 02/12) : seuil de ressemblance strict d'abord ; s'il laisse
 // moins de MIN_AFFICHES articles, on le baisse pour montrer ce qui ressemble le plus malgré tout.
 var MIN_AFFICHES = 3;
-var SEUILS = {rapport: [6, 4, 0], moins: [6, 4, 0], lu: [5, 3, 0], tout: [0]};
+var SEUILS = {rapport: [6, 4, 0], moins: [6, 4, 0], lu: [5, 3, 0], occasion: [0], tout: [0]};
 function listeAdaptee(rec, filtre) {
   var s = SEUILS[filtre] || [0], l = [];
   for (var i = 0; i < s.length; i++) {
@@ -690,8 +898,8 @@ function listeAdaptee(rec, filtre) {
   return {l: l, seuil: 0, assoupli: false};
 }
 function liste(rec, filtre, seuil) {
-  var p = rec.produit, ref = p.prix;
-  var l = rec.resultats.filter(function (r) { return r.garder; });
+  var p = rec.produit, ref = p.prix, budget = rec.budgetActif ? Number(p.budget) || 0 : 0;
+  var l = rec.resultats.filter(function (r) { return r.garder && !(budget > 0 && r.prix > budget); });
   var proches = function (r) { return r.similarite >= seuil; };
   var pasPlusCher = function (r) { return !(ref > 0) || !(r.prix > 0) || r.prix <= ref * 1.05; };
   if (filtre === 'rapport') {
@@ -703,6 +911,8 @@ function liste(rec, filtre, seuil) {
   } else if (filtre === 'lu') {
     l = l.filter(function (r) { return luNiveau(r) > 0 && proches(r); })
       .sort(function (a, b) { return luNiveau(b) - luNiveau(a) || rapport(b, ref) - rapport(a, ref); });
+  } else if (filtre === 'occasion') {
+    l = l.filter(estOccasion).sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
   } else {
     // « Tout » : vraiment tout, y compris ce que l'IA a écarté (affiché en dernier)
     l = rec.resultats.slice().sort(function (a, b) {
@@ -717,89 +927,201 @@ function luNiveau(r) {
   var l = r.livraison && r.livraison.statut;
   return l === 'oui' ? 2 : l === 'probable' ? 1 : 0;
 }
-function jauge(n) {
-  var s = '<span class="jauge">';
-  for (var i = 0; i < 5; i++) s += '<i class="' + (i < Math.round(n / 2) ? 'p' : '') + '"></i>';
-  return s + '</span>';
+// Tuile de la grille : grande photo, prix, économie, Luxembourg, cœur
+var GRILLES = {}; // articles de chaque grille affichée (résultats, coups de cœur)
+function favId(r) { return r.url || (r.marchand + '|' + r.titre); }
+function estFavori(r) { var id = favId(r); return FAVORIS.some(function (f) { return f.id === id; }); }
+function tuile(r, i) {
+  var img = urlSure(r.image), niv = luNiveau(r), nom = r.marque || r.marchand || hote(r.url) || '?';
+  return '<div class="tuile' + (r.garder === false ? ' ecarte' : '') + '" data-i="' + i + '">' +
+    '<div class="photo">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+      '<span class="lettre">' + esc(nom.charAt(0).toUpperCase()) + '</span>' +
+      (niv === 3 ? '<span class="lu-mini">🇱🇺 En magasin</span>' : niv ? '<span class="lu-mini">🇱🇺 Livré</span>' : '') +
+      (r.economie >= 1 ? '<span class="eco">−' + eurosRonds(r.economie) + '</span>' : '') +
+      '<button class="coeur" data-coeur="' + i + '" aria-label="Coup de cœur">' + (estFavori(r) ? '❤️' : '🤍') + '</button>' +
+    '</div>' +
+    '<div class="txt"><div class="marque">' + esc(nom) + '</div>' +
+      '<div class="p">' + prixAff(r) + '</div>' +
+      '<div class="s">' + (r.garder === false ? 'Écarté par l\'IA' : libSim(r.similarite)) + (estOccasion(r) ? ' · ♻️' : '') + '</div></div></div>';
 }
-var ORIGINE = {lens: 'Google Lens', shopping: 'Google Shopping', ia: 'Recherche web'};
-function carteRes(r) {
-  var img = urlSure(r.image), url = urlSure(r.url);
-  var badges = '';
-  if (r.economiePct != null) {
-    badges += r.economiePct > 0 ? '<span class="badge gain">−' + r.economiePct + ' %</span>'
-      : r.economiePct < 0 ? '<span class="badge perte">+' + (-r.economiePct) + ' %</span>' : '';
+function grille(items, nom) {
+  GRILLES[nom] = items;
+  return '<div class="grille" data-g="' + nom + '">' + items.map(tuile).join('') + '</div>';
+}
+function articleDe(el, attr) {
+  var g = el.closest('.grille');
+  return g && (GRILLES[g.dataset.g] || [])[Number(el.getAttribute(attr))];
+}
+// Clics sur la grille (résultats et coups de cœur) : cœur ou ouverture de la fiche
+document.addEventListener('click', function (ev) {
+  var c = ev.target.closest('[data-coeur]');
+  if (c && c.closest('.grille')) {
+    ev.stopPropagation();
+    basculerFavori(articleDe(c, 'data-coeur'));
+    rafraichirCoeurs();
+    return;
   }
-  if (r.prix > 0 && !r.prixVerifie) badges += '<span class="badge warn">prix à vérifier</span>';
-  if (r.note) badges += '<span class="badge warn">' + esc(r.note) + '</span>';
-  if (r.enStock === false) badges += '<span class="badge perte">épuisé ?</span>';
-  if (!r.garder) badges += '<span class="badge warn">écarté par l\'IA</span>';
-  var niv = luNiveau(r);
-  var lu = niv === 3 ? '<span class="badge lu">🇱🇺 Magasin' + (r.lu.lieux ? ' : ' + esc(r.lu.lieux) : ' au Luxembourg') + '</span>'
-    : niv === 2 ? '<span class="badge lu">📦 Livre au Luxembourg</span>'
-    : niv === 1 ? '<span class="badge lu">📦 Livre au Luxembourg (à confirmer)</span>' : '';
-  if (lu) lu = '<div style="margin-top:6px;">' + lu + '</div>';
-  return '<a class="card res" ' + (url ? 'href="' + esc(url) + '" target="_blank" rel="noopener"' : '') + '>' +
-    (img ? '<img class="vignette" src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
-    '<div class="info">' +
-      '<div class="marque">' + esc(r.marque || r.marchand || hote(r.url)) + '</div>' +
-      '<div class="titre">' + esc(r.titre) + '</div>' +
-      '<div class="ligne-prix"><span class="prix">' + prixTxt(r.prix, r.devise) + '</span>' + badges + '</div>' +
-      '<div class="notes-ligne">Ressemblance' + jauge(r.similarite) + ' &nbsp; Qualité' + jauge(r.qualite) +
-        (r.qualiteConnue ? '' : ' <span class="small">(estimée)</span>') + '</div>' +
-      (r.composition ? '<div class="comp">' + esc(r.composition) + '</div>' : '') +
-      lu +
-      (r.raison ? '<div class="raison">' + esc(r.raison) + '</div>' : '') +
-      '<div class="pied"><span>' + esc(r.marchand || hote(r.url)) + '</span><span>' + (ORIGINE[r.origine] || '') + '</span></div>' +
-    '</div></a>';
+  var t = ev.target.closest('.grille .tuile');
+  if (t) ouvrirFiche(articleDe(t, 'data-i'));
+});
+
+// Après une recherche, on amène directement l'écran sur les dupes (sous le formulaire).
+function allerAuxResultats() {
+  var el = $('pieces').hidden ? $('resultat') : $('pieces');
+  try { window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 76); } catch (e) {}
 }
 function rendreResultat() {
   var rec = REC;
   if (!rec) return;
   if (!SEUILS[FILTRE]) FILTRE = 'rapport'; // filtre memorise invalide
+  if (rec.budgetActif === undefined) rec.budgetActif = Number(rec.produit.budget) > 0;
   var html = '';
   if (rec.dejaVu) {
-    html += '<div class="conseil">Déjà cherché le ' + dateTxt(rec.date) + ' : résultat gardé, aucun crédit utilisé. ' +
+    html += '<div class="conseil">Déjà cherché le ' + dateTxt(rec.date) + ' : voici le résultat gardé. ' +
       '<button class="link" id="relancer">Relancer la recherche</button></div>';
   }
-  html += carteSource(rec.produit);
-  if (rec.conseil) html += '<div class="conseil">💡 ' + esc(rec.conseil) + '</div>';
+  html += carteSource(rec.produit, rec.conseil);
   if (!rec.resultats.length) {
     // rien trouvé : pas une erreur, on explique et on propose quoi essayer
-    html += '<div class="card"><b>Aucun sosie trouvé pour cet article.</b>' +
-      '<ul style="margin:8px 0 0;padding-left:18px;font-size:0.88rem;line-height:1.45;">' +
-      '<li>Ajoute une <b>capture du vêtement seul</b> (bouton Photo) : Google Lens compare alors les photos.</li>' +
-      '<li>Ou décris-le en quelques mots sous le lien : matière, coupe, couleur.</li></ul></div>';
+    html += '<div class="card"><b>Aucun dupe trouvé 😕</b>' +
+      '<ul style="margin:8px 0 0;padding-left:18px;font-size:0.92rem;line-height:1.5;">' +
+      '<li>Ajoute une <b>photo du vêtement seul</b> : on compare alors les photos.</li>' +
+      '<li>Ou décris-le en quelques mots sous le lien : matière, coupe, couleur.</li>' +
+      (rec.produit.budget ? '<li>Ou augmente ton budget (' + eurosRonds(rec.produit.budget) + ' max).</li>' : '') + '</ul></div>';
   } else {
+    if (rec.budgetActif) {
+      html += '<div class="puce">💸 Budget : ' + eurosRonds(rec.produit.budget) + ' max<button id="sans-budget" aria-label="Voir sans budget">✕</button></div>';
+    }
     html += '<div class="filtres">' + FILTRES.map(function (f) {
       var n = listeAdaptee(rec, f.k).l.length;
+      if (f.siPresent && !n) return '';
       return '<button data-f="' + f.k + '" class="' + (f.k === FILTRE ? 'on' : '') + '">' + f.t + ' (' + n + ')</button>';
     }).join('') + '</div>';
     var la = listeAdaptee(rec, FILTRE), l = la.l;
-    if (VERIF_EN_COURS === rec.id) html += '<div class="muted small" style="margin:0 2px 8px;">⏳ Vérification des prix sur les sites…</div>';
-    if (la.assoupli) {
-      html += '<div class="alerte">Peu d\'articles vraiment proches : voici ceux qui ressemblent le plus malgré tout' +
-        (la.seuil > 0 ? ' (ressemblance ' + la.seuil + '/10 ou plus).' : ', quel que soit leur degré de ressemblance.') + '</div>';
-    }
-    html += l.length ? l.map(carteRes).join('')
-      : '<div class="card vide">' + (FILTRE === 'lu' ? 'Aucun article proche avec un magasin au Luxembourg ou une livraison au Luxembourg.' :
-        FILTRE === 'moins' ? 'Aucun article assez proche et moins cher.' : 'Rien d\'assez proche.') + '</div>';
+    if (VERIF_EN_COURS === rec.id) html += '<div class="muted small" style="margin:0 2px 8px;">⏳ On vérifie les prix sur les sites…</div>';
+    if (la.assoupli) html += '<div class="alerte">Pas de dupe parfait : voici ce qui s\'en rapproche le plus.</div>';
+    html += l.length ? grille(l, 'resultats')
+      : '<div class="card vide">' + (FILTRE === 'lu' ? 'Rien d\'assez proche en magasin ou livré au Luxembourg.' :
+        FILTRE === 'moins' ? 'Rien d\'assez proche et moins cher.' : 'Rien d\'assez proche.') +
+        (rec.budgetActif ? '<br>Essaie sans le budget (✕ en haut).' : '') + '</div>';
   }
+  // Détails techniques repliés (utile pour le dépannage, pas pour tous les jours)
   var bas = [];
   if (rec.sources && rec.sources.length) bas.push('Sources : ' + rec.sources.join(', '));
   (rec.notes || []).forEach(function (n) { bas.push(n); });
   if (rec.chrono || rec.tempsApp) bas.push(ligneTemps(rec));
-  if (bas.length) html += '<div class="muted small" style="margin-top:4px;">' + bas.map(esc).join('<br>') + '</div>';
-  html += '<div style="margin-top:8px;"><button class="link" id="copier-diag">Copier le diagnostic</button></div>';
+  html += '<details class="details-tech"><summary>Détails de la recherche</summary>' +
+    (bas.length ? '<div>' + bas.map(esc).join('<br>') + '</div>' : '') +
+    '<button class="link" id="copier-diag">Copier le diagnostic</button></details>';
   $('resultat').innerHTML = html;
   $('copier-diag').onclick = function () { copier(diagnostic(rec)); };
   document.querySelectorAll('#resultat .filtres button').forEach(function (b) {
     b.onclick = function () { FILTRE = b.dataset.f; lsSet('so-filtre', FILTRE); rendreResultat(); };
   });
+  if ($('sans-budget')) $('sans-budget').onclick = function () { rec.budgetActif = false; rendreResultat(); };
   if ($('relancer')) $('relancer').onclick = function () {
     if (!$('entree').value.trim() && rec.produit.url) $('entree').value = rec.produit.url;
     lancer(true);
   };
+}
+
+// ---------------------------------------------------------------------------
+// Fiche d'un article (feuille du bas) : grande photo, détails, coup de cœur, envoyer, voir le site
+// ---------------------------------------------------------------------------
+var FICHE = null;
+function ouvrirFiche(r) {
+  if (!r) return;
+  FICHE = r;
+  var img = urlSure(r.image), url = urlSure(r.url), niv = luNiveau(r);
+  var eco = r.economie >= 1 ? '<span class="badge gain">Tu économises ' + eurosRonds(r.economie) + '</span>'
+    : r.economie <= -1 ? '<span class="badge perte">' + eurosRonds(-r.economie) + ' plus cher</span>' : '';
+  var lignes = [];
+  if (r.garder !== false) lignes.push('👯 ' + libSim(r.similarite));
+  lignes.push('✨ ' + libQual(r.qualite) + (r.qualiteConnue ? ' (d\'après la matière)' : ' (d\'après la marque)'));
+  if (r.composition) lignes.push('🧵 ' + esc(r.composition));
+  if (avisTxt(r.avis)) lignes.push(avisTxt(r.avis));
+  if (niv === 3) lignes.push('🇱🇺 En magasin' + (r.lu.lieux ? ' : ' + esc(r.lu.lieux) : ' au Luxembourg'));
+  else if (niv === 2) lignes.push('📦 Livré au Luxembourg');
+  else if (niv === 1) lignes.push('📦 Sans doute livré au Luxembourg (à vérifier)');
+  if (estOccasion(r)) lignes.push('♻️ Seconde main');
+  if (r.enStock === false) lignes.push('⚠️ Peut-être épuisé');
+  if (r.prix > 0 && !r.prixVerifie) lignes.push('~ Prix indicatif, à confirmer sur le site');
+  if (PREFS.taille) lignes.push('📏 Vérifie qu\'il existe en ' + esc(PREFS.taille));
+  $('feuille').innerHTML =
+    '<button class="fermer" id="fiche-fermer" aria-label="Fermer">✕</button>' +
+    (img ? '<img class="grande" src="' + esc(img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '<div style="height:52px"></div>') +
+    '<div class="corps">' +
+      '<div class="marque">' + esc(r.marque || r.marchand || hote(r.url)) + '</div>' +
+      '<div class="titre">' + esc(r.titre) + '</div>' +
+      '<div class="row"><span class="prix">' + prixAff(r) + '</span>' + eco + '</div>' +
+      '<ul class="lignes">' + lignes.map(function (l) { return '<li>' + l + '</li>'; }).join('') + '</ul>' +
+      (r.raison ? '<p class="muted" style="margin:10px 0 0;line-height:1.4;">' + esc(r.raison) + '</p>' : '') +
+      (r.pour ? '<p class="muted small" style="margin:8px 0 0;">Dupe de : ' + esc(r.pour) + '</p>' : '') +
+      '<div class="actions">' +
+        (url ? '<a class="primary" style="display:block;text-align:center;text-decoration:none;padding:14px;border-radius:12px;background:var(--accent);color:var(--accent-txt);font-weight:700;" href="' +
+          esc(url) + '" target="_blank" rel="noopener">' + esc(lienLibelle(r)) + '</a>' : '') +
+        '<button class="secondary" id="fiche-coeur">' + (estFavori(r) ? '❤️ Retirer' : '🤍 Coup de cœur') + '</button>' +
+        '<button class="secondary" id="fiche-envoyer">📤 Envoyer</button>' +
+      '</div>' +
+    '</div>';
+  $('feuille-fond').hidden = false;
+  $('feuille').scrollTop = 0;
+  $('fiche-fermer').onclick = fermerFiche;
+  $('fiche-coeur').onclick = function () {
+    basculerFavori(r);
+    this.textContent = estFavori(r) ? '❤️ Retirer' : '🤍 Coup de cœur';
+    rafraichirCoeurs();
+  };
+  $('fiche-envoyer').onclick = function () { envoyer(r); };
+}
+function fermerFiche() { $('feuille-fond').hidden = true; FICHE = null; }
+$('feuille-fond').onclick = function (ev) { if (ev.target === this) fermerFiche(); };
+document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && FICHE) fermerFiche(); });
+function envoyer(r) {
+  var texte = 'Regarde ce dupe' + (r.pour ? ' de ' + r.pour : '') + ' : ' + [r.marque || r.marchand, r.titre].filter(Boolean).join(' – ') +
+    (r.prix > 0 ? ', ' + prixTxt(r.prix, r.devise) : '');
+  var url = urlSure(r.url);
+  if (navigator.share) {
+    navigator.share({title: 'Dupe trouvé avec Sosie', text: texte, url: url || undefined}).catch(function () {});
+  } else {
+    copier(texte + (url ? '\n' + url : ''), 'Lien copié : colle-le dans ta conversation');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Coups de cœur (gardés sur l'appareil)
+// ---------------------------------------------------------------------------
+function basculerFavori(r) {
+  if (!r) return;
+  var id = favId(r);
+  if (estFavori(r)) {
+    FAVORIS = FAVORIS.filter(function (f) { return f.id !== id; });
+    toast('Retiré des coups de cœur');
+  } else {
+    var champs = ['titre', 'marque', 'marchand', 'prix', 'devise', 'prixVerifie', 'image', 'url', 'economie', 'lu', 'livraison',
+      'similarite', 'qualite', 'qualiteConnue', 'composition', 'raison', 'avis', 'note', 'occasion', 'enStock', 'garder'];
+    var f = {id: id, ajoute: new Date().toISOString().slice(0, 10), pour: r.pour || (REC && REC.produit && REC.produit.nom) || ''};
+    champs.forEach(function (k) { if (r[k] !== undefined) f[k] = r[k]; });
+    FAVORIS.unshift(f);
+    toast('❤️ Ajouté aux coups de cœur');
+  }
+  lsSet('so-favoris', JSON.stringify(FAVORIS.slice(0, 200)));
+}
+function rafraichirCoeurs() {
+  document.querySelectorAll('.grille [data-coeur]').forEach(function (b) {
+    var r = articleDe(b, 'data-coeur');
+    if (r) b.textContent = estFavori(r) ? '❤️' : '🤍';
+  });
+  if ($('tab-favoris').classList.contains('active')) rendreFavoris();
+}
+function rendreFavoris() {
+  if (!FAVORIS.length) {
+    $('favoris').innerHTML = '<div class="card vide">Pas encore de coup de cœur.<br>Touche 🤍 sur un dupe pour le garder ici.</div>';
+    return;
+  }
+  var total = FAVORIS.reduce(function (s, f) { return s + (f.economie > 0 ? f.economie : 0); }, 0);
+  $('favoris').innerHTML = (total >= 1 ? '<div class="conseil">💸 Avec tes coups de cœur, tu économiserais <b>' + eurosRonds(total) +
+    '</b> par rapport aux originaux.</div>' : '') + grille(FAVORIS, 'favoris');
 }
 
 // ---------------------------------------------------------------------------
@@ -812,7 +1134,7 @@ function rendreHistorique() {
     return '<div class="histo" data-id="' + esc(x.id) + '">' +
       (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '<img alt="">') +
       '<div class="info"><div class="t">' + esc((x.marque ? x.marque + ' · ' : '') + x.nom) + '</div>' +
-      '<div class="muted small">' + dateTxt(x.date) + ' · ' + prixTxt(x.prix, x.devise) + ' · ' + x.nb + ' sosie' + (x.nb > 1 ? 's' : '') +
+      '<div class="muted small">' + dateTxt(x.date) + ' · ' + x.nb + ' dupe' + (x.nb > 1 ? 's' : '') +
       (x.moinsCher ? ' dès ' + prixTxt(x.moinsCher, x.devise) : '') + '</div></div>' +
       '<button class="x" data-suppr="' + esc(x.id) + '" aria-label="Supprimer">✕</button></div>';
   }).join('') : '<div class="vide">Aucune recherche pour l\'instant.</div>';
@@ -822,20 +1144,35 @@ function rendreHistorique() {
       if (s) {
         ev.stopPropagation();
         if (!confirm('Supprimer cette recherche ?')) return;
-        appel('supprimer', [s.dataset.suppr]).then(majEtat).catch(function (e) { toast(e.message); });
+        appel('supprimer', [s.dataset.suppr]).then(majEtat).catch(function (e) { toast(messageAmi(e.message)); });
         return;
       }
       toast('Chargement…');
       appel('recherche', [el.dataset.id]).then(function (rec) {
-        REC = rec; $('erreur').hidden = true; onglet('chercher'); rendreResultat(); verifierPrix();
-      }).catch(function (e) { toast(e.message); });
+        REC = rec; TENUE = null; $('pieces').hidden = true; $('erreur').hidden = true; onglet('chercher'); rendreResultat(); verifierPrix();
+      }).catch(function (e) { toast(messageAmi(e.message)); });
     };
   });
 }
 
 // ---------------------------------------------------------------------------
-// Réglages, état, veille
+// Réglages : préférences, puis Avancé (veille, état, dépannage)
 // ---------------------------------------------------------------------------
+function rendrePrefs() {
+  document.querySelectorAll('#pref-rayon button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === (PREFS.rayon || '')); });
+  $('pref-taille').value = PREFS.taille || '';
+  $('pref-budget').value = PREFS.budget > 0 ? PREFS.budget : '';
+}
+document.querySelectorAll('#pref-rayon button').forEach(function (b) {
+  b.onclick = function () { majPrefs({rayon: b.dataset.v}); rendrePrefs(); toast('Enregistré'); };
+});
+$('pref-taille').onchange = function () { majPrefs({taille: this.value.trim().slice(0, 30)}); toast('Enregistré'); };
+$('pref-budget').onchange = function () {
+  var b = Math.round(Number(this.value));
+  majPrefs({budget: b > 0 ? b : 0});
+  $('budget').value = b > 0 ? b : '';
+  toast('Enregistré');
+};
 function rendreReglages() {
   var e = ETAT;
   if (!e) return;
@@ -850,7 +1187,8 @@ function rendreReglages() {
   ].map(function (kv) { return '<div class="kv"><span>' + kv[0] + '</span><b>' + esc(kv[1]) + '</b></div>'; }).join('');
 
   var v = e.veille;
-  $('pastille').hidden = !(v && !v.vue);
+  // pastille seulement pour une vraie alerte (pas pour une simple nouveauté)
+  $('pastille').hidden = !(v && !v.vue && v.alertes && v.alertes.length);
   var h = '';
   if (!v) h = '<div class="muted">Pas encore de veille. Elle tourne seule le 1er de chaque mois.</div>';
   else {
@@ -873,7 +1211,7 @@ function rendreReglages() {
   $('veille').innerHTML = h;
   $('btn-veille').onclick = function () {
     var b = this; b.disabled = true; b.textContent = 'Veille en cours…';
-    appel('veille', [], 240000).then(majEtat).catch(function (err) { toast(err.message); b.disabled = false; b.textContent = 'Lancer la veille maintenant'; });
+    appel('veille', [], 240000).then(majEtat).catch(function (err) { toast(messageAmi(err.message)); b.disabled = false; b.textContent = 'Lancer la veille maintenant'; });
   };
 }
 $('btn-tester').onclick = function () {
@@ -887,9 +1225,30 @@ $('btn-tester').onclick = function () {
 };
 $('copier-test').onclick = function () { copier($('test-sources').textContent); };
 $('pays').onchange = function () {
-  appel('reglages', [{pays: this.value}]).then(majEtat).then(function () { toast('Enregistré'); }).catch(function (e) { toast(e.message); });
+  appel('reglages', [{pays: this.value}]).then(majEtat).then(function () { toast('Enregistré'); }).catch(function (e) { toast(messageAmi(e.message)); });
 };
 $('raccourci-url').textContent = location.origin + location.pathname + '?u=';
+
+// ---------------------------------------------------------------------------
+// Introduction (premier lancement)
+// ---------------------------------------------------------------------------
+var INTRO = [
+  {e: '👀', t: 'Tu as repéré une pièce qui te plaît ?', p: 'Colle le lien de l\'article, décris-le, ou prends-le en photo (même une tenue entière).'},
+  {e: '🔎', t: 'Sosie trouve ses dupes', p: 'Le même style, moins cher, avec les boutiques au Luxembourg ou qui livrent ici. Tu peux fixer ton budget.'},
+  {e: '❤️', t: 'Garde et partage', p: 'Mets tes trouvailles en coups de cœur et envoie-les à tes potes en un geste.'}
+];
+var INTRO_I = 0;
+function montrerIntro() { INTRO_I = 0; pageIntro(); $('intro').hidden = false; }
+function pageIntro() {
+  var s = INTRO[INTRO_I];
+  $('intro-emoji').textContent = s.e; $('intro-titre').textContent = s.t; $('intro-texte').textContent = s.p;
+  $('intro-suite').textContent = INTRO_I < INTRO.length - 1 ? 'Suivant' : 'C\'est parti !';
+  $('intro-points').innerHTML = INTRO.map(function (_, i) { return '<i class="' + (i === INTRO_I ? 'on' : '') + '"></i>'; }).join('');
+}
+function finIntro() { $('intro').hidden = true; lsSet('so-intro', '1'); }
+$('intro-suite').onclick = function () { if (INTRO_I < INTRO.length - 1) { INTRO_I++; pageIntro(); } else finIntro(); };
+$('intro-passer').onclick = finIntro;
+$('revoir-intro').onclick = montrerIntro;
 
 // ---------------------------------------------------------------------------
 // Démarrage
@@ -901,10 +1260,14 @@ $('cle-ok').onclick = function () {
   KEY = v; lsSet('so-key', v);
   $('overlay-cle').hidden = true;
   charger();
+  if (!lsGet('so-intro')) montrerIntro();
 };
-rendreHistorique(); rendreReglages();
+rendreHistorique(); rendreReglages(); rendrePrefs();
 if (!KEY) montrerCle();
-else charger();
+else {
+  charger();
+  if (!lsGet('so-intro')) montrerIntro();
+}
 
 // Lien reçu du partage iOS (?u=...) : on le met dans le champ et on lance.
 (function () {

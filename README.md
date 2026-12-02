@@ -53,6 +53,14 @@ en onglets par pièce ; chaque pièce va dans l'historique. « Chercher la photo
 article » garde l'ancien comportement. Le repérage est gratuit et ne compte pas dans les 25
 recherches du jour.
 
+**Ergonomie (02/12, public ado)** : grille de grandes photos (fiche détaillée au toucher : économie
+en euros, avis, magasin ou livraison au Luxembourg, taille à vérifier, « Voir sur … », coup de cœur,
+envoyer), filtres « 💸 Bon plan / 🏷️ Moins cher / 🇱🇺 Près de moi / ♻️ Seconde main / Tout »,
+budget max (plafond Google Shopping jamais assoupli + filtre d'affichage), coups de cœur et
+préférences (rayon, taille, budget) gardés sur l'appareil, introduction en 3 écrans, mode sombre,
+détails techniques repliés, SafeSearch sur Lens et Shopping. **Visages** : repérés par Gemini et
+floutés en mosaïque par l'app avant toute recherche (Gemini voit la photo une fois pour ce repérage).
+
 Filtres dans l'app : **meilleur rapport qualité/prix** (60 % qualité + 40 % ressemblance, rapporté
 au prix), **moins cher**, **au Luxembourg**, **tout**.
 

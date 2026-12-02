@@ -230,7 +230,7 @@ test("chercher : quota SerpApi epuise -> aucune requete Lens/Shopping", () => {
   const w = mondeG3((url, p) => url.indexOf("serpapi.com/account") >= 0 ? [200, {total_searches_left: 1}] : base(url, p));
   const r = w.ctx.handle({key: "k", fn: "chercher", args: [PRODUIT, null]}).result;
   assert.ok(!w.appels.some(a => /engine=/.test(a.url)));
-  assert.ok(r.notes.some(n => /epuise/.test(n)));
+  assert.ok(r.notes.some(n => /[eé]puis[eé]/.test(n)));
 });
 
 test("chercher : adresse introuvable dans le lot -> verification une par une", () => {
@@ -412,7 +412,7 @@ test("assouplissement : tout est vide -> 3 paliers au plus puis resultat vide ex
   const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
   assert.strictEqual(w.appels.filter(a => /google_shopping/.test(a.url)).length, 4);
   assert.strictEqual(r.result.vide, true);
-  assert.ok(r.result.notes.some(n => /Google Lens non lance/.test(n)));
+  assert.ok(r.result.notes.some(n => /Google Lens non lanc[eé]/.test(n)));
 });
 
 test("rien trouve : resultat vide (pas d'interruption), chaque source expliquee, rien dans l'historique", () => {
@@ -423,7 +423,7 @@ test("rien trouve : resultat vide (pas d'interruption), chaque source expliquee,
   assert.ok(!r.error, r.error);
   const t = r.result.sources.concat(r.result.notes).join(" | ");
   assert.strictEqual(r.result.vide, true);
-  assert.ok(/Google Shopping \(0\)/.test(t) && /Google Lens non lance/.test(t) && /Requete Shopping/.test(t), t);
+  assert.ok(/Google Shopping \(0\)/.test(t) && /Google Lens non lanc[eé]/.test(t) && /Requ[eê]te Shopping/.test(t), t);
   assert.strictEqual(w.ctx.handle({key: "k", fn: "data"}).result.historique.length, 0);
   assert.ok(!/google_domain/.test(w.appels.find(a => /google_shopping/.test(a.url)).url), "google_domain retire (regression du 02/12)");
 });
@@ -437,7 +437,7 @@ test("classement IA incomplet -> articles non notes gardes (5/10), note explicat
   assert.ok(rec.resultats.every(x => x.garder), "aucun ecarte faute de note");
   assert.strictEqual(rec.resultats[1].similarite, 5);
   assert.strictEqual(rec.resultats[1].nonNote, true);
-  assert.ok(rec.notes.some(n => /pas note 1 article/.test(n)), JSON.stringify(rec.notes));
+  assert.ok(rec.notes.some(n => /pas not[eé] 1 article/.test(n)), JSON.stringify(rec.notes));
   assert.ok(rec.version && rec.diag.some(d => d.moteur === "google_shopping" && d.http === 200 && /shopping_results/.test(d.cles)), JSON.stringify(rec.diag));
 });
 
@@ -529,6 +529,29 @@ test("tenue : pieces reperees (vetements + sac), cadres remis dans l'ordre, minu
   const sch = JSON.stringify(w.appels.find(a => a.payload && /Candidats/.test(JSON.stringify(a.payload)) ) || {});
   assert.ok(!/accessoire, lot/.test(sch));
   assert.ok(/error/.test(JSON.stringify(w.ctx.handle({key: "k", fn: "detecter", args: [null]}))));
+});
+
+test("budget : plafond Shopping = budget, garde a tous les paliers ; SafeSearch partout", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => /engine=google_shopping/.test(url) ? [200, {}] : base(url, p));
+  w.ctx.SEUIL_CANDIDATS = 20;
+  const p = Object.assign({}, PRODUIT, {budget: 30, categorie: "pull", couleur: "marron", genre: "femme"});
+  w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  const shop = w.appels.filter(a => /google_shopping/.test(a.url)).map(a => a.url);
+  assert.ok(shop.length >= 2);
+  assert.ok(shop.every(u => /max_price=30(&|$)/.test(u)), shop.join("\n"));
+  assert.ok(w.appels.filter(a => /engine=google_(lens|shopping)/.test(a.url)).every(a => /safe=active/.test(a.url)));
+  const sans = Object.assign({}, PRODUIT, {budget: 0});
+  assert.strictEqual(w.ctx.plafondPrix_(sans), 95, "sans budget : prix + 5 %");
+  assert.strictEqual(w.ctx.plafondPrix_(Object.assign({}, sans, {budget: 200})), 95, "budget plus large que le prix : prix + 5 %");
+});
+
+test("detecter : cadres des visages renvoyes pour le floutage", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => /piece de mode/.test(t) ? gem(JSON.stringify({
+    pieces: [{nom: "veste", categorie: "veste", box_2d: [100, 100, 500, 500]}], visages: [{box_2d: [20, 400, 140, 300]}, {box_2d: [1]}]})) : null}));
+  const r = w.ctx.handle({key: "k", fn: "detecter", args: [{data: "x", type: "image/jpeg"}]}).result;
+  assert.strictEqual(r.visages.length, 1);
+  assert.strictEqual(r.visages[0].join(), "20,300,140,400");
 });
 
 test("diagnostic : nombre d'articles et champs du premier", () => {
