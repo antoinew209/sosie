@@ -617,7 +617,7 @@ test("combine : Vision trouve la photo exacte, Gemini la marque, Brave cherche c
   assert.strictEqual(pl.requests[0].image.content, "eA==");
   assert.ok(!w.appels.some(a => /serpapi\.com\/search/.test(a.url)), "aucun credit SerpApi");
   const qb = w.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).map(a => decodeURIComponent(a.url.match(/[?&]q=([^&]*)/)[1]));
-  assert.ok(qb.some(q => /^Izac /.test(q)), "recherche de la marque via Brave : " + qb.join(" / "));
+  assert.ok(qb.some(q => /^"Izac" /.test(q)), "recherche de la marque via Brave : " + qb.join(" / "));
   assert.ok(qb.some(q => /maille bleu marine/.test(q)), "2e requete tiree des titres : " + qb.join(" / "));
   const orig = rec.resultats.filter(r => r.original).map(r => r.url);
   assert.ok(orig.includes("https://www.izac.fr/polo-marine-123.html"), "original Izac : " + orig.join());
