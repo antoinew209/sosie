@@ -928,7 +928,8 @@ var FILTRES = [
 // Assouplissement de l'affichage (choix du 02/12) : seuil de ressemblance strict d'abord ; s'il laisse
 // moins de MIN_AFFICHES articles, on le baisse pour montrer ce qui ressemble le plus malgré tout.
 var MIN_AFFICHES = 3;
-var SEUILS = {rapport: [6, 4, 0], moins: [6, 4, 0], lu: [5, 3, 0], occasion: [0], tout: [0]};
+// 03/12 : descendre jusqu'à 0 faisait remonter n'importe quoi (poignées de fenêtre…) : plancher à 5/10.
+var SEUILS = {rapport: [6, 5], moins: [6, 5], lu: [5], occasion: [5], tout: [0]};
 function listeAdaptee(rec, filtre) {
   var s = SEUILS[filtre] || [0], l = [];
   for (var i = 0; i < s.length; i++) {
@@ -939,7 +940,8 @@ function listeAdaptee(rec, filtre) {
 }
 function liste(rec, filtre, seuil) {
   var p = rec.produit, ref = p.prix, budget = rec.budgetActif ? Number(p.budget) || 0 : 0;
-  var l = rec.resultats.filter(function (r) { return r.garder && !(budget > 0 && r.prix > budget); });
+  // un article que l'IA n'a pas noté (ressemblance inconnue) ne sort que dans « Tout »
+  var l = rec.resultats.filter(function (r) { return r.garder && !r.nonNote && !(budget > 0 && r.prix > budget); });
   var proches = function (r) { return r.similarite >= seuil; };
   var pasPlusCher = function (r) { return !(ref > 0) || !(r.prix > 0) || r.prix <= ref * 1.05; };
   if (filtre === 'rapport') {
@@ -952,7 +954,7 @@ function liste(rec, filtre, seuil) {
     l = l.filter(function (r) { return luNiveau(r) > 0 && proches(r); })
       .sort(function (a, b) { return luNiveau(b) - luNiveau(a) || rapport(b, ref) - rapport(a, ref); });
   } else if (filtre === 'occasion') {
-    l = l.filter(estOccasion).sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
+    l = l.filter(function (r) { return estOccasion(r) && proches(r); }).sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
   } else {
     // « Tout » : vraiment tout, y compris ce que l'IA a écarté (affiché en dernier)
     l = rec.resultats.slice().sort(function (a, b) {
