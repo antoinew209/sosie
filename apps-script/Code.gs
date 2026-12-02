@@ -24,12 +24,12 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 sans-doublons';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 limite-60';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
 var HISTORIQUE_MAX = 40;
-var RECHERCHES_MAX_JOUR = 25;          // garde-fou : quotas gratuits Gemini et SerpApi
+var RECHERCHES_MAX_JOUR = 60;          // garde-fou Gemini (03/12 : 25 atteint en une matinee de tests ; SerpApi a son propre garde-fou mensuel)
 var SERP_PAR_RECHERCHE = 2;            // Lens + Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
