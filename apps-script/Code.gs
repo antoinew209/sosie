@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 tri-candidats';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 original-garanti';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -34,7 +34,7 @@ var SERP_PAR_RECHERCHE = 2;            // Lens + Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
 var ASSOUPLIR_MAX = 3;                 // paliers au plus (1 credit SerpApi chacun)
-var CANDIDATS_MAX = 36;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
+var CANDIDATS_MAX = 48;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
 var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
@@ -651,7 +651,7 @@ function cleUrl_(u) {
 // 03/12 : Lens (24) + Lens photo exacte (19) remplissaient les 28 places du classement : Shopping n'etait
 // jamais note et la moitie des pages exactes (ou peut etre l'original) etait coupee. Ordre : pages montrant
 // la meme photo d'abord (12 max), puis Lens et Shopping en alternance, assouplis en dernier.
-var EXACTS_MAX = 12;
+var EXACTS_MAX = 24; // toutes : l'original peut etre n'importe laquelle (demande du user 03/12 : il doit TOUJOURS ressortir)
 function ordonne_(cands) {
   var exacts = [], files = {lens: [], shopping: [], autre: []}, assouplis = [];
   cands.forEach(function (c) {
@@ -668,8 +668,9 @@ function dedoublonne_(cands, produit) {
   cands.forEach(function (c) {
     if (hoteDepart && hote_(c.url) === hoteDepart && produit.url && c.url.split('?')[0] === produit.url.split('?')[0]) return;
     var k1 = cleUrl_(c.url), k2 = norm_(c.marchand || hote_(c.url)) + '|' + norm_(c.titre).slice(0, 50);
-    if (vus[k1] || vus[k2]) return;
-    vus[k1] = vus[k2] = true;
+    var deja = vus[k1] || vus[k2];
+    if (deja) { if (c.exact) deja.exact = true; return; } // doublon d'une page a photo exacte : le signal est garde
+    vus[k1] = vus[k2] = c;
     out.push(c);
   });
   return out;
@@ -814,7 +815,7 @@ function classer_(produit, recolte, db) {
     // 03/12 : sans marque de reference (photo seule), l'IA devinait un « original » au hasard (un Fred Perry
     // pour un pull Golf le Fleur) -> original seulement si la marque de reference est connue et identique,
     // ou si Lens a trouve la meme photo exacte sur la page
-    o.original = memeMarque_(produit.marque, o.marque || c.marchand) ? !!n.memeArticle : !!c.exact && (n.garder !== false ||
+    o.original = memeMarque_(produit.marque, o.marque || c.marchand) ? !!n.memeArticle : !!c.exact && ((n.similarite != null && n.garder !== false) ||
       memeMarque_(o.marque, hote_(c.url).replace(/^www\./, '').split('.')[0])); // lookbook du site de la marque, meme sans prix
     if (!o.original && n.memeArticle && n.similarite != null) n.similarite = Math.min(n.similarite, 9);
     o.garder = n.garder !== false || o.original;
