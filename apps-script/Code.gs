@@ -24,13 +24,14 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 marque guillemets';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 2 credits';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
 var HISTORIQUE_MAX = 40;
 var RECHERCHES_MAX_JOUR = 0;           // 0 = pas de limite (demande du user 03/12) ; SerpApi garde son garde-fou mensuel
-var SERP_PAR_RECHERCHE = 3;            // Lens + 2 Shopping
+var SERP_TENUE = 1;                    // 03/12 : piece de tenue = Lens seul
+var SERP_PAR_RECHERCHE = 2;            // 03/12 (choix du user) : 2 credits au plus ; 1 par piece de tenue
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
 var ASSOUPLIR_MAX = 1;                 // 02/12 : 1 palier au plus (quota SerpApi epuise en un jour avec 3)
@@ -486,15 +487,16 @@ function chercher_(produit, photo, db, entiere) {
       if (!imgUrl) notes.push('Google Lens non lancé : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vêtement seul pour l\'activer.');
       var lots = [];
       if (imgUrl) lots.push({nom: 'Google Lens', params: paramsLens_(imgUrl, pays), lire: lireLens_});
-      if (entiere && !visionOk) {
+      if (entiere && !visionOk && !vision.cle) { // 03/12 : Vision fait ce travail des que sa cle existe
         // 03/12 : correspondances EXACTES de la photo entiere (lookbook de la marque, revendeurs)
         fichier2 = photoPublique_(entiere);
         lots.push({nom: 'Google Lens photo exacte', params: paramsLens_(fichier2.url, pays, 'exact_matches'), lire: lireLens_});
       }
-      if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
-      // 02/12 : la 2e requete Shopping attend les titres des pages a photo exacte (« ballet flats » = le vrai nom)
-      shopping2Differe = !!(produit.requete2 && entiere);
-      if (produit.requete2 && !shopping2Differe) lots.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, produit.requete2), lire: lireShopping_});
+      // 03/12 (economie, choix du user) : photo -> Lens + Shopping (2 credits) ; piece de tenue -> Lens seul (1) ;
+      // texte seul -> 2 Shopping (2). La 2e requete, la recherche de la marque et l'assouplissement passent par Brave.
+      if (produit.requete && !(entiere && imgUrl)) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
+      if (produit.requete2 && !imgUrl) lots.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, produit.requete2), lire: lireShopping_});
+      lots = lots.slice(0, entiere ? SERP_TENUE : SERP_PAR_RECHERCHE);
       var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
       chrono_('lensShopping', ts);
       servis += lots.length;
@@ -525,9 +527,9 @@ function chercher_(produit, photo, db, entiere) {
       } catch (errM) { notes.push('Marque non identifiée : ' + errM.message); }
     }
     var rq2 = requeteTitres && norm_(requeteTitres) !== norm_(produit.requete) ? requeteTitres : produit.requete2;
-    // 4. Recherche de la marque + 2e Shopping : SerpApi si dispo, sinon Brave
+    // 4. Recherche de la marque + 2e requete : Brave (03/12 : plus de credit SerpApi pour ca)
     var lots2 = [];
-    if (serpActif) {
+    if (serpActif && !brave.cle) {
       if (id && !dejaLa) { var pm = paramsMarque_(produit, id, pays); lots2.push({nom: 'Google « ' + pm.q + ' »', params: pm, lire: lireOrganique_, marque: id.marque}); }
       if (shopping2Differe) lots2.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, rq2), lire: lireShopping_});
       if (lots2.length) {
@@ -547,7 +549,7 @@ function chercher_(produit, photo, db, entiere) {
     if (brave.cle) {
       // complement : 1 requete ; relais (SerpApi vide) : requete + 2e requete (titres) + recherche de la marque
       var qb = [{q: produit.requete}];
-      if (!serpActif) {
+      {
         // 03/12 : la 2e requete passe par la recherche d'images Brave : des fiches avec photo (les pages web en ont peu)
         qb.push({q: rq2 || produit.requete, images: true});
         // 03/12 : marque entre guillemets (« Golf le Fleur » sans guillemets ramenait des pulls de golf Decathlon)
@@ -577,7 +579,7 @@ function chercher_(produit, photo, db, entiere) {
     // 5. Assouplissement Shopping (choix du user 02/12), 1 palier au plus
     if (serpActif) {
       var paliers = shoppingOk ? paliersShopping_(produit, pays) : [], n = 0;
-      while (paliers.length && n < ASSOUPLIR_MAX && dedoublonne_(cands, produit).length < SEUIL_CANDIDATS) {
+      while (paliers.length && n < ASSOUPLIR_MAX && servis < SERP_PAR_RECHERCHE && !entiere && dedoublonne_(cands, produit).length < SEUIL_CANDIDATS) {
         var pa = paliers.shift(), r2 = serpLot_(serp.cle, [pa.params])[0];
         n++; servis++;
         if (r2.erreur) { notes.push('Google Shopping assoupli : ' + r2.erreur); break; }

@@ -709,7 +709,7 @@ function preparerPhoto(force, photoSeule) {
 }
 function afficherChoix() {
   $('tenue-liste').innerHTML = PIECES.map(function (p, i) {
-    // 02/12 : rien de coché par défaut (chaque pièce coûte 3 à 6 crédits SerpApi sur 250 par mois)
+    // 02/12 : rien de coché par défaut (chaque pièce coûte 1 crédit (03/12) SerpApi sur 250 par mois)
     return '<label class="piece-row"><input type="checkbox" data-i="' + i + '">' +
       '<img src="' + p.photo.apercu + '" alt=""><span class="nom">' + esc(p.nom) + '</span></label>';
   }).join('');
@@ -723,7 +723,7 @@ function piecesCochees() {
 function majCout() {
   var n = piecesCochees().length;
   $('tenue-cout').textContent = n ? n + ' pièce' + (n > 1 ? 's' : '') + ' = ' + n + ' recherche' + (n > 1 ? 's' : '') +
-    ', l\'une après l\'autre (environ 1 min et 3 à 6 crédits sur 250 par mois chacune).' : 'Coche seulement les pièces qui t\'intéressent.';
+    ', l\'une après l\'autre (environ 1 min et 1 crédit sur 250 par mois chacune).' : 'Coche seulement les pièces qui t\'intéressent.';
   $('tenue-go').disabled = !n;
 }
 $('tenue-entiere').onclick = function () { $('tenue').hidden = true; lancer('unique'); };

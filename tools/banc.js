@@ -392,6 +392,8 @@ test("assouplissement : strict trop maigre -> paliers jusqu'a 20 articles, plus 
   w.ctx.SEUIL_CANDIDATS = 20;
   assert.strictEqual(w.ctx.ASSOUPLIR_MAX, 1, "1 palier en production (quota, 02/12)");
   w.ctx.ASSOUPLIR_MAX = 3; // le test verifie l'enchainement des paliers
+  assert.strictEqual(w.ctx.SERP_PAR_RECHERCHE, 2, "2 credits par recherche en production (03/12)");
+  w.ctx.SERP_PAR_RECHERCHE = 5;
   const p = Object.assign({}, PRODUIT, {image: "", categorie: "pull", couleur: "marron", genre: "femme"});
   const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
   assert.ok(!r.error, r.error);
@@ -559,7 +561,7 @@ test("budget : plafond Shopping = budget, garde a tous les paliers ; SafeSearch 
   const p = Object.assign({}, PRODUIT, {budget: 30, categorie: "pull", couleur: "marron", genre: "femme"});
   w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
   const shop = w.appels.filter(a => /google_shopping/.test(a.url)).map(a => a.url);
-  assert.ok(shop.length >= 2);
+  assert.ok(shop.length >= 1);
   assert.ok(shop.every(u => /max_price=30(&|$)/.test(u)), shop.join("\n"));
   assert.ok(w.appels.filter(a => /engine=google_(lens|shopping)/.test(a.url)).every(a => /safe=active/.test(a.url)));
   const sans = Object.assign({}, PRODUIT, {budget: 0});
@@ -662,7 +664,8 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
   const w2 = monde(routeurBase());
   w2.props.BRAVE_API_KEY = "b";
   w2.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
-  assert.strictEqual(w2.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 1, "SerpApi ok : 1 requete Brave en complement");
+  assert.strictEqual(w2.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 2, "SerpApi ok : Brave fait la 2e requete (images) a la place de Shopping 2");
+  assert.strictEqual(w2.appels.filter(a => /serpapi\.com\/search/.test(a.url)).length, 2, "photo : Lens + Shopping = 2 credits");
 });
 
 test("titres de presse -> 2e requete Shopping avec le vrai nom de l'article ; 6 pages presse au plus", () => {
@@ -672,12 +675,14 @@ test("titres de presse -> 2e requete Shopping avec le vrai nom de l'article ; 6 
   }});
   const presse = Array.from({length: 10}, (_, i) => ({title: "Bad Bunny wears ballet flats " + i, link: "https://mag" + i + ".com/a", source: "Mag " + i}));
   const w = monde((url, p, o) => url.indexOf("engine=google_lens") >= 0 && /exact_matches/.test(url) ? [200, {exact_matches: presse}] : base(url, p, o));
+  w.ctx.SERP_TENUE = 3; // sans Vision : Lens exact
+  w.props.BRAVE_API_KEY = "b";
   const prod = Object.assign({}, PRODUIT, {marque: "", url: "", image: "", nom: "chaussures vernies", categorie: "chaussures", genre: "homme",
     requete: "chaussures vernies brides croisees", requete2: "chaussures plates vernies noires"});
   const photo = {data: "eA==", type: "image/jpeg"};
   const rec = w.ctx.handle({key: "k", fn: "trouver", args: [prod, photo, photo]}).result;
-  const qs = w.appels.filter(a => /google_shopping/.test(a.url)).map(a => decodeURIComponent(a.url.match(/[?&]q=([^&]*)/)[1]).replace(/\+/g, " "));
-  assert.ok(qs.some(q => /^ballerines homme cuir verni noir/.test(q)), "2e Shopping = nom tire des titres, sans la marque : " + qs.join(" / "));
+  const qs = w.appels.filter(a => /images\/search/.test(a.url)).map(a => decodeURIComponent(a.url.match(/[?&]q=([^&]*)/)[1]).replace(/\+/g, " "));
+  assert.ok(qs.some(q => /^ballerines homme cuir verni noir/.test(q)), "2e requete (Brave images) = nom tire des titres, sans la marque : " + qs.join(" / "));
   assert.ok(!qs.some(q => /chaussures plates vernies/.test(q)), "requete2 de la photo remplacee");
   assert.ok(rec.resultats.filter(r => r.exact && !(r.prix > 0)).length <= 6, "pages presse limitees");
 });
@@ -719,6 +724,7 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
     return null;
   };
   const w = monde((url, p, o) => special(url) || base(url, p, o));
+  w.ctx.SERP_TENUE = 3; // sans Vision ni Brave : Lens exact + recherche de la marque par SerpApi
   const photo = {data: "eA==", type: "image/jpeg"};
   const rec = w.ctx.handle({key: "k", fn: "trouver", args: [prod, photo, photo]}).result;
   assert.ok(!rec.error, JSON.stringify(rec).slice(0, 300));

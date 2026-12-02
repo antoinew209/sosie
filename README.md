@@ -17,7 +17,7 @@ Page unique `index.html` (sans build, `sw.js` + manifest) ; backend Google Apps 
    quelles enseignes ont un magasin au Luxembourg (cache 6 à 12 mois).
 3. **Mode tenue** (photo seule) : chaque pièce repérée est découpée puis cherchée ; visages floutés.
 
-Moteurs gratuits : SerpApi (250 requêtes/mois, ~3 par recherche) + API Gemini gratuite + Brave Search
+Moteurs gratuits : SerpApi (250 requêtes/mois, 2 par recherche, 1 par pièce de tenue) + API Gemini gratuite + Brave Search
 Google Cloud Vision Web Detection (`VISION_API_KEY`, 1000 gratuites/mois, plafonné à 900 ;
 photo exacte → original) + Brave (`BRAVE_API_KEY`, crédit offert ~1000/mois, plafonné à 450 par mois civil dans le code ; relais quand SerpApi est vide).
 `veilleMensuelle` (1er du mois) vérifie les modèles, le quota, les nouveautés, et bascule sur la
