@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 brave 450';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 photos brave';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -865,12 +865,12 @@ function dedoublonne_(cands, produit) {
 // Ouvre les pages des candidats sans prix sur ou proposes par l'IA : lien mort -> ecarte (IA), prix et
 // image lus dans les donnees structurees de la page quand elle se laisse lire.
 function aVerifier_(c) { return c.origine === 'ia' || (!c.prixVerifie && c.origine !== 'shopping'); }
-function verifierPages_(cands, filtre) {
+function verifierPages_(cands, filtre, max) {
   var aVerifier = [];
   cands.forEach(function (c, i) {
     if ((filtre || aVerifier_)(c)) aVerifier.push(i);
   });
-  aVerifier = aVerifier.slice(0, VERIF_MAX);
+  aVerifier = aVerifier.slice(0, max || VERIF_MAX);
   var reps = fetchTous_(aVerifier.map(function (i) { return cands[i].url; }));
   var morts = {};
   aVerifier.forEach(function (i, k) {
@@ -958,8 +958,10 @@ function verifierRecherche_(id) {
   CHRONO_ = {};
   var t = Date.now(), db = loadDb(), rec = db.recherches.filter(function (x) { return x.id === id; })[0];
   if (!rec) throw new Error('recherche introuvable');
-  var cibles = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || b.similarite - a.similarite; }).slice(0, VERIF_MAX);
-  verifierPages_(cibles, function () { return true; });
+  var tries = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || b.similarite - a.similarite; });
+  // 02/12 : Brave ne donne pas toujours de vignette -> les cartes sans photo sont aussi ouvertes (og:image), 30 pages au plus
+  var cibles = tries.slice(0, VERIF_MAX).concat(tries.slice(VERIF_MAX).filter(function (c) { return !c.image; })).slice(0, VERIF_MAX + 14);
+  verifierPages_(cibles, function () { return true; }, cibles.length);
   cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; reprendPresse_(c); economie_(c, rec.produit); });
   // pages presse non ouvertes (au-dela de VERIF_MAX) : dans le doute, on les montre
   rec.resultats.forEach(function (c) { if (c.presse && c.lienVerifie === undefined) { c.lienVerifie = false; c.pageBloquee = true; reprendPresse_(c); } });
