@@ -347,13 +347,36 @@ function dejaCherche(url) {
     return h.url && sansSuivi(h.url) === sansSuivi(url) && new Date(h.date).getTime() > lim;
   })[0] || null;
 }
+// Écran gardé allumé pendant une recherche : sur iPhone, l'écran qui se verrouille coupe la connexion.
+var VEILLE_ECRAN = null;
+function garderEcran(oui) {
+  try {
+    if (oui && navigator.wakeLock && !VEILLE_ECRAN) {
+      navigator.wakeLock.request('screen').then(function (v) { VEILLE_ECRAN = v; v.addEventListener('release', function () { VEILLE_ECRAN = null; }); }).catch(function () {});
+    } else if (!oui && VEILLE_ECRAN) { VEILLE_ECRAN.release().catch(function () {}); VEILLE_ECRAN = null; }
+  } catch (e) {}
+}
+// Le verrou saute quand on quitte l'app : on le reprend au retour si une recherche tourne encore.
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && EN_COURS) garderEcran(true); });
+// Coupure réseau passagère (signal faible) : jusqu'à 2 nouveaux essais avant d'abandonner.
+function appelRetente(fn, args, delai) {
+  var essai = function (n) {
+    return appel(fn, args, delai).catch(function (e) {
+      if (!/pas de réseau/.test(e.message) || n >= 2) throw e;
+      return new Promise(function (ok) { setTimeout(ok, n ? 6000 : 2500); }).then(function () { return essai(n + 1); });
+    });
+  };
+  return essai(0);
+}
 function debutRecherche() {
   EN_COURS = true;
+  garderEcran(true);
   $('btn-chercher').disabled = true;
   $('erreur').hidden = true;
 }
 function finRecherche() {
   EN_COURS = false;
+  garderEcran(false);
   $('btn-chercher').disabled = false;
   $('progression').hidden = true;
   $('progression-titre').hidden = true;
@@ -363,7 +386,7 @@ function chercherUn(entree, photo, visible) {
   $('progression').hidden = false;
   etape(0);
   var produit, t0 = Date.now(), tA = 0;
-  return appel('analyser', [entree], 120000).then(function (p) {
+  return appelRetente('analyser', [entree], 120000).then(function (p) {
     produit = p;
     tA = Date.now();
     if (!visible || visible()) $('resultat').innerHTML = carteSource(p);
@@ -442,7 +465,7 @@ function detecterTenue() {
   $('progression-titre').hidden = false;
   etape(-1);
   var src = 'data:' + PHOTO.type + ';base64,' + PHOTO.data;
-  appel('detecter', [PHOTO], 60000).then(function (r) {
+  appelRetente('detecter', [PHOTO], 60000).then(function (r) {
     var p = (r && r.pieces) || [];
     if (p.length < 2) return null; // une seule pièce : recherche normale sur la photo entière
     return Promise.all(p.map(function (x) { return decouper(src, x.box); })).then(function (crops) {
@@ -522,8 +545,33 @@ function montrerPiece(i) {
   var t = TENUE[i];
   $('erreur').hidden = true;
   if (t.etat === 'fait') { REC = t.rec; rendreResultat(); verifierPrix(); }
-  else if (t.etat === 'erreur') { REC = null; $('resultat').innerHTML = ''; $('erreur').textContent = t.nom + ' : ' + t.erreur; $('erreur').hidden = false; }
+  else if (t.etat === 'erreur') {
+    REC = null;
+    $('resultat').innerHTML = '<div class="card vide">La recherche de cette pièce n\'a pas abouti.<br>' +
+      '<button class="secondary" id="reessayer" style="margin-top:10px;">Réessayer cette pièce</button></div>';
+    $('erreur').textContent = t.nom + ' : ' + t.erreur; $('erreur').hidden = false;
+    $('reessayer').onclick = function () { reessayerPiece(i); };
+  }
   else { REC = null; $('resultat').innerHTML = '<div class="card vide">Recherche de cette pièce ' + (t.etat === 'en cours' ? 'en cours' : 'à venir') + '…</div>'; }
+}
+
+function reessayerPiece(i) {
+  if (EN_COURS) { toast('Une recherche est déjà en cours'); return; }
+  var t = TENUE[i];
+  t.etat = 'en cours'; delete t.erreur;
+  debutRecherche();
+  montrerPiece(i);
+  $('progression-titre').textContent = 'Pièce : ' + t.nom;
+  $('progression-titre').hidden = false;
+  chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }).then(function (rec) {
+    t.rec = rec; t.etat = 'fait';
+  }).catch(function (e) {
+    t.erreur = e.message; t.etat = 'erreur';
+  }).then(function () {
+    finRecherche();
+    if (PIECE_ACTIVE === i) montrerPiece(i); else rendrePieces();
+    charger();
+  });
 }
 
 // La connexion a lâché mais le serveur a peut-être fini : la recherche finit dans l'historique.
