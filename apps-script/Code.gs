@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-02 piece-prioritaire';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-02 vision';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -196,14 +196,19 @@ var SYS_ANALYSE = 'Tu es un acheteur mode expert. On te donne un vetement ou acc
   'description). Decris-le pour pouvoir lui trouver des equivalents dans d\'autres marques : type exact, coupe, couleur, ' +
   'matiere, details qui comptent pour le style et pour la qualite. N\'invente ni prix ni composition : laisse 0 ou vide ' +
   'si l\'information n\'est pas donnee. Si l\'adresse de la page indique un nom de modele ou une couleur, ils sont fiables : ' +
-  'garde exactement cette couleur. Reponds en francais.';
+  'garde exactement cette couleur. Sur une photo, ne mentionne un detail (sans manches, manches courtes, longueur, col) ' +
+  'que s\'il est clairement visible : un bord de photo qui coupe le vetement ne veut pas dire que la partie manque. ' +
+  'Dans le doute, ne precise pas ce detail. Reponds en francais.';
+// Photos : modele plus fiable en vision d'abord (Flash-Lite a decrit « sans manches » un pull a manches, 02/12)
+var GEMINI_VISION = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
 function analyser_(e) {
   CHRONO_ = {};
   var texte = String(e.texte || '').trim().slice(0, 800);
   var url = urlPropre_(e.url) || urlPropre_((texte.match(/https?:\/\/\S+/) || [''])[0]);
   if (url && !e.url) texte = texte.replace(/https?:\/\/\S+/, '').trim();
-  var photo = photoPropre_(e.photo);
+  var photo = photoPropre_(e.photo), contexte = photo ? photoPropre_(e.contexte) : null;
+  var images = [photo, contexte].filter(Boolean), modelesIa = photo ? GEMINI_VISION : GEMINI_MODELES;
   if (!url && !texte && !photo) throw new Error('colle un lien, ajoute une photo ou decris l\'article');
   compteJour_(true);
 
@@ -229,6 +234,8 @@ function analyser_(e) {
   if (photo && texte) {
     // photo + nom (mode tenue : piece decoupee) : seul l'article nomme compte, meme si la decoupe montre
     // aussi d'autres vetements (02/12 : « chemise rose a motifs » decrite comme le pull porte dessus)
+    if (contexte) consigne.push('Deux images : la 1re est la piece decoupee, la 2e la photo entiere (pour voir la piece en ' +
+      'entier, ses manches et sa longueur).');
     consigne.push('ARTICLE A DECRIRE (priorite absolue) : « ' + texte + ' ». Une photo est jointe : ne decris QUE cet ' +
       'article, meme si d\'autres vetements ou accessoires sont visibles. Le type (categorie) doit etre celui de ce nom.');
   } else {
@@ -240,7 +247,7 @@ function analyser_(e) {
   if (url && !lu) {
     // page fermee aux robots : Gemini la lit avec son outil de lecture d'URL (gratuit)
     try {
-      r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_ANALYSE, image: photo, outils: [{type: 'url_context'}],
+      r = appelIA_({modeles: modelesIa, systeme: SYS_ANALYSE, images: images, outils: [{type: 'url_context'}],
         texte: consigne.join('\n\n') + '\n\nLis la page du lien puis reponds UNIQUEMENT avec un objet JSON de la forme ' +
           JSON.stringify(Object.assign(exempleSchema_(SCHEMA_PRODUIT), {image: 'URL complete de la photo principale du produit si la page la donne, sinon vide'})) + '.'});
       p = jsonLibre_(r.texte);
@@ -250,7 +257,7 @@ function analyser_(e) {
     if (!p && !texte && !photo && !indices.length) throw new Error('le site refuse la lecture de sa page : ajoute une capture d\'ecran ou une description');
   }
   if (!p) {
-    r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_ANALYSE, image: photo, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
+    r = appelIA_({modeles: modelesIa, systeme: SYS_ANALYSE, images: images, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
     p = r.json;
   }
   chrono_('ia', ti);
@@ -319,7 +326,7 @@ function detecter_(photo) {
   if (!photo) throw new Error('ajoute une photo');
   CHRONO_ = {};
   var t = Date.now();
-  var r = appelIA_({modeles: GEMINI_MODELES, image: photo, schema: SCHEMA_PIECES, max: 3000,
+  var r = appelIA_({modeles: GEMINI_VISION, image: photo, schema: SCHEMA_PIECES, max: 3000,
     systeme: 'Tu reperes les pieces de mode portees ou visibles sur une photo.',
     texte: 'Liste chaque piece de mode bien visible : vetements, chaussures, sacs et accessoires (ceinture, lunettes, ' +
       'bijoux, chapeau, echarpe, montre). Une ligne par piece (les deux chaussures = une piece). Ignore les pieces ' +
@@ -694,14 +701,15 @@ var SCHEMA_CLASSEMENT = {
       properties: {
         i: {type: 'integer', description: 'Numero du candidat'},
         marque: {type: 'string', description: 'Marque de l\'article (pas le site marchand), vide si inconnue'},
-        garder: {type: 'boolean', description: 'false si autre type d\'article que la reference (ex. un pantalon pour une veste, un portefeuille pour un sac), genre incompatible, lot, ou le meme article que la reference'},
+        garder: {type: 'boolean', description: 'false SEULEMENT si c\'est une autre famille d\'article (ex. un pantalon pour un pull, un portefeuille pour un sac), un genre incompatible ou un lot. Une variante proche (avec ou sans manches, autre col, autre longueur) reste true avec une ressemblance plus basse. Le meme article que la reference vendu ailleurs reste true'},
+        memeArticle: {type: 'boolean', description: 'true si c\'est exactement le modele de reference (meme marque, meme modele), vendu ici par une autre boutique ou en seconde main'},
         similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle et de style avec la reference'},
         qualite: {type: 'integer', description: '0 a 10 : qualite probable (matiere, fabrication, reputation de la marque)'},
         qualiteConnue: {type: 'boolean', description: 'true si la composition est connue, false si la note repose sur la marque seule'},
         raison: {type: 'string', description: 'Une phrase de 15 mots au plus : ce qui ressemble, ce qui differe, la qualite'},
         livreLu: {type: 'string', enum: ['oui', 'non', 'inconnu'], description: 'Le site marchand livre-t-il au Grand-Duche de Luxembourg ? oui seulement si tu en es sur, inconnu dans le doute'}
       },
-      required: ['i', 'marque', 'garder', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu']
+      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu']
     }},
     conseil: {type: 'string', description: 'Deux phrases : a quoi juger la qualite de ce type d\'article'}
   },
@@ -739,8 +747,10 @@ function classer_(produit, recolte, db) {
     o.marque = String(n.marque || c.marque || '').slice(0, 60);
     // pas de note de l'IA (reponse incomplete) : on garde l'article, ressemblance inconnue (5/10)
     if (n.similarite == null) { nonNotes++; o.nonNote = true; }
-    o.garder = n.garder !== false;
-    o.similarite = n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
+    // le modele original vendu ailleurs (02/12, demande du user) : garde et marque, jamais ecarte
+    o.original = !!n.memeArticle;
+    o.garder = n.garder !== false || o.original;
+    o.similarite = o.original ? 10 : n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
     o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);
     o.qualiteConnue = !!n.qualiteConnue;
     o.raison = String(n.raison || c.raisonIa || '').slice(0, 220);
@@ -1101,6 +1111,7 @@ function appelIA_(o) {
   if (!cle) throw new Error('IA non configuree (cle GEMINI_API_KEY absente du script)');
   var entree = [];
   if (o.image) entree.push({type: 'image', data: o.image.data, mime_type: o.image.type});
+  (o.images || []).forEach(function (im) { entree.push({type: 'image', data: im.data, mime_type: im.type}); });
   entree.push({type: 'text', text: o.texte});
   var trace = [], quota = 0, sature = 0;
   for (var tour = 0; tour < 2; tour++) {

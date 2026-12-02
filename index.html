@@ -88,7 +88,8 @@
   @media (min-width:560px){ .grille{grid-template-columns:1fr 1fr 1fr;} }
   .tuile{background:var(--card);border:1px solid var(--border);border-radius:16px;overflow:hidden;position:relative;cursor:pointer;}
   .tuile .photo{aspect-ratio:3/4;background:var(--ph);position:relative;display:flex;align-items:center;justify-content:center;}
-  .tuile .photo img{width:100%;height:100%;object-fit:cover;display:block;}
+  .tuile .photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1;}
+  .tuile .photo .lu-mini,.tuile .photo .eco,.tuile .photo .coeur{z-index:2;}
   .tuile .lettre{font-size:2rem;font-weight:800;color:var(--muted);}
   .tuile .coeur{position:absolute;top:6px;right:6px;width:40px;height:40px;border-radius:50%;border:none;background:var(--voile);font-size:1.15rem;line-height:1;}
   .tuile .eco{position:absolute;left:6px;bottom:6px;background:var(--gain);color:#fff;font-weight:800;font-size:0.82rem;padding:4px 9px;border-radius:999px;}
@@ -598,7 +599,7 @@ $('btn-chercher').onclick = function () { lancer(); };
 // les pièces d'une tenue (vêtements, chaussures, sac, accessoires). Tenue de 2 pièces ou plus : on
 // découpe la photo, la personne coche, puis une recherche par pièce, l'une après l'autre.
 // ---------------------------------------------------------------------------
-var PIECES = [], TENUE = null, PIECE_ACTIVE = 0;
+var PIECES = [], TENUE = null, PIECE_ACTIVE = 0, PHOTO_TENUE = null; // photo entiere (floutee) envoyee avec chaque piece
 function chargerImage(src) {
   return new Promise(function (ok) { var img = new Image(); img.onload = function () { ok(img); }; img.onerror = function () { ok(null); }; img.src = src; });
 }
@@ -631,7 +632,7 @@ function flouterVisages(src, visages) {
 function decouper(src, box) {
   return chargerImage(src).then(function (img) {
     if (!img) return null;
-    var r = cadrePx(box, img.naturalWidth, img.naturalHeight, 0.08), c = document.createElement('canvas');
+    var r = cadrePx(box, img.naturalWidth, img.naturalHeight, 0.14), c = document.createElement('canvas');
     c.width = r.w; c.height = r.h;
     c.getContext('2d').drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
     var d = c.toDataURL('image/jpeg', 0.9);
@@ -666,7 +667,7 @@ function preparerPhoto(force, photoSeule) {
     });
   }).then(function (choix) {
     finRecherche();
-    if (choix && choix.length >= 2) { PIECES = choix; afficherChoix(); return; }
+    if (choix && choix.length >= 2) { PIECES = choix; PHOTO_TENUE = {data: PHOTO.data, type: PHOTO.type}; afficherChoix(); return; }
     lancer(force === true ? true : 'unique');
   });
 }
@@ -706,7 +707,7 @@ $('tenue-go').onclick = function () {
     rendrePieces();
     $('progression-titre').textContent = 'Pièce ' + (i + 1) + '/' + TENUE.length + ' : ' + t.nom;
     $('progression-titre').hidden = false;
-    chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }, budget).then(function (rec) {
+    chercherUn({url: '', texte: t.nom, photo: t.photo, contexte: PHOTO_TENUE}, t.photo, function () { return PIECE_ACTIVE === i; }, budget).then(function (rec) {
       t.rec = rec; t.etat = 'fait';
     }).catch(function (e) {
       t.erreur = e.message; t.etat = 'erreur';
@@ -753,7 +754,7 @@ function reessayerPiece(i) {
   montrerPiece(i);
   $('progression-titre').textContent = 'Pièce : ' + t.nom;
   $('progression-titre').hidden = false;
-  chercherUn({url: '', texte: t.nom, photo: t.photo}, t.photo, function () { return PIECE_ACTIVE === i; }, budgetSaisi()).then(function (rec) {
+  chercherUn({url: '', texte: t.nom, photo: t.photo, contexte: PHOTO_TENUE}, t.photo, function () { return PIECE_ACTIVE === i; }, budgetSaisi()).then(function (rec) {
     t.rec = rec; t.etat = 'fait';
   }).catch(function (e) {
     t.erreur = e.message; t.etat = 'erreur';
@@ -944,7 +945,7 @@ function tuile(r, i) {
     '</div>' +
     '<div class="txt"><div class="marque">' + esc(nom) + '</div>' +
       '<div class="p">' + prixAff(r) + '</div>' +
-      '<div class="s">' + (r.garder === false ? 'Écarté par l\'IA' : libSim(r.similarite)) + (estOccasion(r) ? ' · ♻️' : '') + '</div></div></div>';
+      '<div class="s">' + (r.garder === false ? 'Écarté par l\'IA' : r.original ? '⭐ Modèle original' : libSim(r.similarite)) + (estOccasion(r) ? ' · ♻️' : '') + '</div></div></div>';
 }
 function grille(items, nom) {
   GRILLES[nom] = items;
@@ -1048,7 +1049,8 @@ function ouvrirFiche(r) {
   var eco = r.economie >= 1 ? '<span class="badge gain">Tu économises ' + eurosRonds(r.economie) + '</span>'
     : r.economie <= -1 ? '<span class="badge perte">' + eurosRonds(-r.economie) + ' plus cher</span>' : '';
   var lignes = [];
-  if (r.garder !== false) lignes.push('👯 ' + libSim(r.similarite));
+  if (r.original) lignes.push('⭐ C\'est le modèle original' + (r.economie >= 1 ? ', moins cher ici !' : ', vendu par une autre boutique'));
+  else if (r.garder !== false) lignes.push('👯 ' + libSim(r.similarite));
   lignes.push('✨ ' + libQual(r.qualite) + (r.qualiteConnue ? ' (d\'après la matière)' : ' (d\'après la marque)'));
   if (r.composition) lignes.push('🧵 ' + esc(r.composition));
   if (avisTxt(r.avis)) lignes.push(avisTxt(r.avis));
@@ -1111,7 +1113,7 @@ function basculerFavori(r) {
     toast('Retiré des coups de cœur');
   } else {
     var champs = ['titre', 'marque', 'marchand', 'prix', 'devise', 'prixVerifie', 'image', 'url', 'economie', 'lu', 'livraison',
-      'similarite', 'qualite', 'qualiteConnue', 'composition', 'raison', 'avis', 'note', 'occasion', 'enStock', 'garder'];
+      'similarite', 'qualite', 'qualiteConnue', 'composition', 'raison', 'avis', 'note', 'occasion', 'enStock', 'garder', 'original'];
     var f = {id: id, ajoute: new Date().toISOString().slice(0, 10), pour: r.pour || (REC && REC.produit && REC.produit.nom) || ''};
     champs.forEach(function (k) { if (r[k] !== undefined) f[k] = r[k]; });
     FAVORIS.unshift(f);

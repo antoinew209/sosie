@@ -561,6 +561,34 @@ test("analyser : photo + nom de piece -> consigne prioritaire sur cet article", 
   assert.ok(/ARTICLE A DECRIRE/.test(t) && /chemise rose a motifs/.test(t) && !/Precisions de l'utilisateur/.test(t), t);
 });
 
+test("classement : le modele original vendu ailleurs est garde et marque, jamais ecarte", () => {
+  const w = monde(routeurBase({gemini: (p, outils, t) => p.response_format && /Candidats/.test(t)
+    ? gem(JSON.stringify({resultats: [
+        {i: 0, marque: "Subdued", garder: false, memeArticle: true, similarite: 9, qualite: 7, qualiteConnue: true, raison: "le meme", livreLu: "oui"},
+        {i: 1, marque: "Asos", garder: false, memeArticle: false, similarite: 2, qualite: 4, qualiteConnue: false, raison: "autre type", livreLu: "non"}], conseil: ""}))
+    : null}));
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  assert.strictEqual(rec.resultats[0].original, true);
+  assert.strictEqual(rec.resultats[0].garder, true);
+  assert.strictEqual(rec.resultats[0].similarite, 10);
+  assert.strictEqual(rec.resultats[1].garder, false, "un autre type reste ecarte");
+  const schema = JSON.stringify(w.appels.find(a => a.payload && a.payload.response_format && /Candidats/.test(JSON.stringify(a.payload.input))).payload.response_format);
+  assert.ok(/memeArticle/.test(schema) && !/ou le meme article que la reference/.test(schema));
+});
+
+test("analyser photo : modele vision d'abord, piece + photo entiere, pas de detail suppose", () => {
+  const w = monde(routeurBase());
+  w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "pull col V torsade", photo: {data: "piece", type: "image/jpeg"}, contexte: {data: "entiere", type: "image/jpeg"}}]});
+  const p = w.appels.find(a => a.payload && a.payload.model).payload;
+  assert.strictEqual(p.model, "gemini-3.8-flash");
+  const imgs = p.input.filter(x => x.type === "image").map(x => x.data);
+  assert.strictEqual(imgs.join(), "piece,entiere");
+  assert.ok(/clairement visible/.test(p.system_instruction) && /Deux images/.test(JSON.stringify(p.input)));
+  const w2 = monde(routeurBase());
+  w2.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean droit brut"}]});
+  assert.strictEqual(w2.appels.find(a => a.payload && a.payload.model).payload.model, "gemini-3.5-flash-lite", "sans photo : le modele rapide");
+});
+
 test("diagnostic : nombre d'articles et champs du premier", () => {
   const w = monde(routeurBase());
   const l = w.ctx.handle({key: "k", fn: "testerSources"}).result.join("\n");
