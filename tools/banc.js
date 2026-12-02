@@ -20,7 +20,8 @@ function monde(routeur) {
   };
   const dossier = {createFile: (a, b) => typeof a === "string" ? fichier(a, b) : fichier("blob", "(image)"),
     getFilesByName: nom => { const l = Object.values(fichiers).filter(f => f.nom === nom); return {hasNext: () => l.length > 0, next: () => l.shift()}; }};
-  const rep = (code, corps) => ({getResponseCode: () => code, getContentText: () => typeof corps === "string" ? corps : JSON.stringify(corps)});
+  const rep = (code, corps) => ({getResponseCode: () => code, getContentText: () => typeof corps === "string" ? corps : JSON.stringify(corps),
+    getBlob: () => ({getContentType: () => corps && corps.image ? corps.image : "text/html", getBytes: () => [1, 2, 3]})});
   const fetch = (url, opt) => {
     opt = opt || {};
     const payload = opt.payload ? JSON.parse(opt.payload) : null;
@@ -36,7 +37,7 @@ function monde(routeur) {
       deleteProperty: k => { delete props[k]; }})},
     UrlFetchApp: {fetch, fetchAll: reqs => { lots.push(reqs.map(q => q.url)); return reqs.map(q => fetch(q.url, q)); }},
     Utilities: {formatDate: (d, tz, f) => f === "yyyy-MM-dd" ? "2026-12-01" : "2026-12-01T21:00", getUuid: () => "id" + String(++nId).padStart(6, "0") + "-0000",
-      sleep: () => {}, base64Decode: s => s, newBlob: () => ({})},
+      sleep: () => {}, base64Decode: s => s, base64Encode: () => "b64", newBlob: () => ({})},
     DriveApp: {getFoldersByName: () => ({hasNext: () => true, next: () => dossier}), createFolder: () => dossier,
       getFileById: id => { if (!fichiers[id]) throw new Error("absent"); return fichiers[id]; }, getRootFolder: () => dossier,
       Access: {ANYONE_WITH_LINK: "ANYONE_WITH_LINK"}, Permission: {VIEW: "VIEW"}},
@@ -960,6 +961,26 @@ test("prix : extrait Brave (site ferme aux robots) et doublon qui apporte le pri
   // page de resultats eBay (meme avec un prix) : jamais une fiche, donc jamais l'original
   assert.strictEqual(ctx.pageCategorie_({url: "https://www.ebay.fr/b/Golf-Wang-T-shirts-pour-homme/15687/bn_7023", origine: "brave", prix: 35.99, titre: "Golf wang dans t-shirts pour homme | eBay"}), true);
   assert.strictEqual(ctx.pageCategorie_({url: "https://www.ebay.fr/itm/1234567890", origine: "brave", prix: 120, titre: "Pull Golf Wang"}), false);
+});
+
+test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
+  let question = "";
+  const w = monde((url, p) => {
+    if (/ebayimg/.test(url)) return [200, {image: "image/jpeg"}];
+    if (url.indexOf("generativelanguage") >= 0) { question = JSON.stringify(p); return gem(JSON.stringify({memes: [{i: 0, meme: false}, {i: 1, meme: true}]})); }
+    return [404, ""];
+  });
+  w.ctx.PHOTO_REF_ = {data: "eA==", type: "image/jpeg"};
+  const res = [
+    {titre: "Tricot/pull GOLF WANG IvoryxRed", marque: "Golf Wang", url: "https://www.ebay.fr/itm/1", image: "https://i.ebayimg.com/1.jpg", original: true, garder: true, similarite: 10, marqueCible: true},
+    {titre: "Pull Golf Wang creme", marque: "Golf Wang", url: "https://www.ebay.fr/itm/2", image: "https://i.ebayimg.com/2.jpg", original: true, garder: true, similarite: 10},
+    {titre: "Sans photo", marque: "Golf Wang", url: "https://www.vinted.fr/items/3", image: "", original: true, garder: true, similarite: 10},
+    {titre: "Photo exacte", marque: "Golf Wang", url: "https://x.fr/p/4", image: "", original: true, exact: true, garder: true, similarite: 10}];
+  w.ctx.confirmerOriginaux_(res);
+  assert.ok(/meme modele/.test(question), "photos comparees par l'IA");
+  assert.strictEqual(res.map(r => r.original ? 1 : 0).join(""), "0101");
+  assert.strictEqual(res[0].garder, false, "page de la recherche de marque non confirmee : cachee");
+  assert.strictEqual(res[2].similarite, 7);
 });
 
 console.log("\n" + ok + " tests passes");

@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 ebay';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 original sur photo';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -125,6 +125,7 @@ var FUNCTIONS = {
   trouver: function (produit, photo, entiere) {
     CHRONO_ = {};
     DIAG_ = [];
+    PHOTO_REF_ = photo || null;
     produit = produit || {};
     delete produit.chrono;
     var t = Date.now(), db = loadDb();
@@ -1100,6 +1101,58 @@ function unSeulOriginal_(res, produit) {
   });
   return res;
 }
+// 03/12 : « Tricot/pull GOLF WANG IvoryxRed » (eBay) juge « meme article » sur son seul titre, sans rapport a part
+// la marque. Sans photo exacte, un original doit etre confirme en comparant sa photo a celle du user ; pas de photo,
+// photo illisible ou IA muette -> simple article de la marque (on ne devine pas).
+var PHOTO_REF_ = null;
+var SCHEMA_MEMES = {type: 'object', properties: {memes: {type: 'array', items: {type: 'object', properties: {
+  i: {type: 'integer', description: 'Numero du candidat'},
+  meme: {type: 'boolean', description: 'true seulement si c\'est exactement le meme modele que la reference'}}, required: ['i', 'meme']}}},
+  required: ['memes']};
+function confirmerOriginaux_(res) {
+  var ref = null;
+  try { ref = photoPropre_(PHOTO_REF_); } catch (e) {}
+  if (!ref) return; // recherche sans photo : rien a comparer
+  var a = res.filter(function (o) { return o.original && !o.exact; });
+  if (!a.length) return;
+  var t = Date.now(), imgs = [], vus = [], ok = {};
+  var avecImage = a.filter(function (o) { return urlPropre_(o.image); }).slice(0, 4);
+  var reps = [];
+  try {
+    reps = UrlFetchApp.fetchAll(avecImage.map(function (o) { return {url: o.image, muteHttpExceptions: true, followRedirects: true, headers: {'User-Agent': UA_BUREAU}}; }));
+  } catch (e) { reps = []; }
+  reps.forEach(function (r, k) {
+    try {
+      var b = r.getResponseCode() === 200 ? r.getBlob() : null, type = b ? String(b.getContentType() || '') : '';
+      if (!b || !/^image\/(jpeg|png|webp)$/.test(type)) return;
+      var bytes = b.getBytes();
+      if (!bytes.length || bytes.length > 3000000) return;
+      vus.push(avecImage[k]);
+      imgs.push({data: Utilities.base64Encode(bytes), type: type});
+    } catch (e) {}
+  });
+  if (imgs.length) {
+    try {
+      var r = appelIA_({modeles: ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], images: [ref].concat(imgs), schema: SCHEMA_MEMES,
+        max: 400, systeme: 'Tu compares des photos de vetements avec attention.',
+        texte: 'Image 1 : le vetement de reference. Images suivantes : les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. ' +
+          'Pour chaque candidat, meme = true SEULEMENT si c\'est exactement le meme modele que la reference : memes couleurs, ' +
+          'memes motifs et rayures, meme col, meme maille, memes logos. Une couleur, un motif ou un detail different -> false.'});
+      ((r.json || {}).memes || []).forEach(function (x) { if (x && x.meme === true && vus[x.i]) ok[res.indexOf(vus[x.i])] = true; });
+    } catch (e) {}
+  }
+  a.forEach(function (o) {
+    if (ok[res.indexOf(o)]) return;
+    // lookbook du site meme de la marque sans photo lisible : garde (sa photo arrive avec la verification des pages)
+    if (memeMarque_(o.marque, hote_(o.url).replace(/^www\./, '').split('.')[0]) && !urlPropre_(o.image)) return;
+    o.original = false;
+    o.similarite = 7;
+    o.memeMarque = true;
+    if (o.marqueCible) { o.horsSujet = 'marque'; o.garder = false; }
+  });
+  chrono_('originaux', t);
+  DIAG_.push({originauxConfirmes: Object.keys(ok).length + '/' + a.length});
+}
 function sansDoublons_(res, produit) {
   var vus = {}, nbOrig = 0;
   if (produit) res = unSeulOriginal_(res, produit);
@@ -1260,6 +1313,7 @@ function classer_(produit, recolte, db) {
     return o;
   });
 
+  confirmerOriginaux_(res);
   res = sansDoublons_(res, produit);
   var luNote = nonNotes ? 'Le classement IA n\'a pas noté ' + nonNotes + ' article(s) sur ' + res.length + ' : gardés avec une ressemblance inconnue (5/10).' : '';
   DIAG_.push({classementIA: (r.modele || '') + ', ' + (res.length - nonNotes) + '/' + res.length + ' notes'});
