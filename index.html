@@ -977,7 +977,8 @@ function liste(rec, filtre, seuil) {
   }
   // 03/12 : les cartes sans photo passent apres les autres (ordre garde dans chaque groupe), sauf l'original
   // 03/12 : prix verifies -> les cartes toujours sans prix (inutiles pour comparer) ne restent que dans « Tout »
-  if (filtre !== 'tout' && rec.verifie) l = l.filter(function (r) { return r.original || r.prix > 0; });
+  // 03/12 (demande du user) : aussi dans « Tout » ; et les articles épuisés disparaissent (sauf l'original)
+  if (rec.verifie) l = l.filter(function (r) { return r.original || (r.prix > 0 && r.enStock !== false); });
   var avecPhoto = function (r) { return r.original || !!urlSure(r.image); };
   return l.filter(avecPhoto).concat(l.filter(function (r) { return !avecPhoto(r); }));
 }
