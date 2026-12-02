@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 vision2';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 vision3';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -168,7 +168,7 @@ function testerSources_() {
     // l'image est telechargee ici puis envoyee en octets (Vision ne lit pas toutes les URL)
     var rv;
     try {
-      var img = UrlFetchApp.fetch('https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Tour_Eiffel_Wikimedia_Commons.jpg/320px-Tour_Eiffel_Wikimedia_Commons.jpg', {muteHttpExceptions: true});
+      var img = UrlFetchApp.fetch('https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png', {muteHttpExceptions: true});
       rv = img.getResponseCode() === 200 ? visionWeb_(v.cle, {data: Utilities.base64Encode(img.getContent())}) : {erreur: 'image test illisible (HTTP ' + img.getResponseCode() + ')'};
     } catch (eImg) { rv = {erreur: 'image test : ' + eImg.message}; }
     l.push('Vision (image test) : ' + (rv.erreur ? 'ERREUR ' + rv.erreur : rv.pages.length + ' page(s), indices : ' + rv.indices.slice(0, 3).join(', ')) +
