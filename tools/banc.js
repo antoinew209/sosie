@@ -943,4 +943,20 @@ test("jsonLibre_ : texte autour, accolades dans les chaines", () => {
   assert.strictEqual(ctx.jsonLibre_("rien"), null);
 });
 
+test("prix : extrait Brave (site ferme aux robots) et doublon qui apporte le prix", () => {
+  const {ctx} = monde(routeurBase());
+  assert.strictEqual(ctx.prixDansTexte_("Pull torsade. 29,99 € Livraison offerte dès 50 €"), 29.99);
+  assert.strictEqual(ctx.prixDansTexte_("Livraison gratuite dès 49 € ! Pull col V 35,99€"), 35.99);
+  assert.strictEqual(ctx.prixDansTexte_("<b>19,00</b>&nbsp;€"), 19);
+  assert.strictEqual(ctx.prixDansTexte_("Pull 100% laine"), 0);
+  const w = ctx.lireBrave_({web: {results: [{title: "Pull col V", url: "https://www.laredoute.fr/ppdp/prod-1.aspx", description: "Pull homme. Prix : 35,99 €"}]}});
+  assert.strictEqual(w[0].prix, 35.99);
+  const d = ctx.dedoublonne_([
+    {titre: "Pull A", marchand: "x", url: "https://x.fr/p/1", prix: 0, image: "https://x.fr/a.jpg"},
+    {titre: "Pull A", marchand: "x", url: "https://x.fr/p/1", prix: 42, devise: "EUR", image: ""}], {});
+  assert.strictEqual(d.length, 1);
+  assert.strictEqual(d[0].prix, 42);
+  assert.strictEqual(d[0].image, "https://x.fr/a.jpg");
+});
+
 console.log("\n" + ok + " tests passes");

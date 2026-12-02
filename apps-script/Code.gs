@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 un compte par personne';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 prix extraits';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -688,9 +688,21 @@ function braveLot_(cle, requetes, pays) {
 function lireBrave_(o) {
   return ((o.web || {}).results || []).filter(function (x) { return x.url && !HORS_BOUTIQUE.test(hote_(x.url)); }).slice(0, 15).map(function (x) {
     var pr = (x.product || {}).price || ((x.product_cluster || [])[0] || {}).price;
+    var prix = prixTexte_(pr) || prixDansTexte_([x.description].concat(x.extra_snippets || []).join(' | '));
     return cand_({titre: String(x.title || '').replace(/<[^>]+>/g, ''), marchand: (x.profile || {}).name || hote_(x.url), url: x.url,
-      image: (x.thumbnail || {}).src || (x.thumbnail || {}).original || '', prix: prixTexte_(pr), origine: 'brave'});
+      image: (x.thumbnail || {}).src || (x.thumbnail || {}).original || '', prix: prix, origine: 'brave'});
   }).filter(function (c) { return c.url && c.titre; });
+}
+// 03/12 : La Redoute, Kiabi, Amazon... refusent la lecture de leur page -> prix lu dans l'extrait de Brave
+// (« 29,99 € »), hors « dès 50 € », « livraison », « au lieu de »...
+function prixDansTexte_(t) {
+  t = decode_(String(t || '').replace(/<[^>]+>/g, ' ')).replace(/[\s ]+/g, ' ');
+  var re = /(?:€|EUR)\s?(\d{1,4}(?:[.,]\d{1,2})?)(?![\d%])|(^|[^\d.,])(\d{1,4}(?:[.,]\d{1,2})?)\s?(?:€|EUR\b)/gi, m;
+  while ((m = re.exec(t))) {
+    var v = Number(String(m[1] || m[3]).replace(',', '.')), avant = t.slice(Math.max(0, m.index - 30), m.index + (m[2] || '').length);
+    if (v >= 3 && !/(d[eè]s|partir|livraison|offert|[eé]conomi|r[eé]duction|remise|lieu de|achat de|minimum)\s*\S*\s*$/i.test(avant)) return v;
+  }
+  return 0;
 }
 // 03/12 : recherche d'images Brave -> fiches avec photo (page d'origine + vignette)
 function lireBraveImages_(o) {
@@ -989,7 +1001,12 @@ function dedoublonne_(cands, produit) {
     if (hoteDepart && hote_(c.url) === hoteDepart && produit.url && c.url.split('?')[0] === produit.url.split('?')[0]) return;
     var k1 = cleUrl_(c.url), k2 = norm_(c.marchand || hote_(c.url)) + '|' + norm_(c.titre).slice(0, 50);
     var deja = vus[k1] || vus[k2];
-    if (deja) { if (c.exact) deja.exact = true; return; } // doublon d'une page a photo exacte : le signal est garde
+    if (deja) { // doublon : on garde ce qu'il apporte (photo exacte, prix, vignette)
+      if (c.exact) deja.exact = true;
+      if (!(deja.prix > 0) && c.prix > 0) { deja.prix = c.prix; deja.devise = c.devise; deja.prixVerifie = deja.prixVerifie || c.prixVerifie; }
+      if (!deja.image && c.image) deja.image = c.image;
+      return;
+    }
     vus[k1] = vus[k2] = c;
     out.push(c);
   });
