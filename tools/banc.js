@@ -582,6 +582,50 @@ test("analyser : photo + nom de piece -> consigne prioritaire sur cet article", 
   assert.ok(/ARTICLE A DECRIRE/.test(t) && /chemise rose a motifs/.test(t) && !/Precisions de l'utilisateur/.test(t), t);
 });
 
+test("combine : Vision trouve la photo exacte, Gemini la marque, Brave cherche chez la marque (SerpApi vide) -> original", () => {
+  const base = routeurBase({gemini: (p, outils, t) => {
+    if (p.response_format && /meme photo :/.test(t)) {
+      assert.ok(/IZAC/.test(t), "indices Vision transmis a Gemini");
+      return gem(JSON.stringify({marque: "Izac", modele: "polo manches longues", confiance: "haute", requete: "polo homme manches longues maille bleu marine"}));
+    }
+    if (p.response_format && /Candidats/.test(t)) {
+      const lignes = t.split("\n").filter(l => /^\d+\. /.test(l));
+      return gem(JSON.stringify({resultats: lignes.map((l, i) => /izac/i.test(l)
+        ? {i, marque: "Izac", garder: true, memeArticle: true, similarite: 10, qualite: 7, qualiteConnue: false, raison: "meme polo", livreLu: "oui"}
+        : {i, marque: "Autre", garder: true, memeArticle: false, similarite: 6, qualite: 5, qualiteConnue: false, raison: "proche", livreLu: "oui"}), conseil: ""}));
+    }
+    return null;
+  }});
+  const visionRep = {responses: [{webDetection: {
+    webEntities: [{description: "IZAC", score: 0.8}, {description: "Polo shirt", score: 0.6}],
+    bestGuessLabels: [{label: "polo izac bleu marine"}],
+    pagesWithMatchingImages: [
+      {url: "https://www.izac.fr/polo-marine-123.html", pageTitle: "Polo <b>manches longues</b> marine - IZAC", fullMatchingImages: [{url: "https://img/izac.jpg"}]},
+      {url: "https://www.blogmode.fr/look", pageTitle: "Le look du jour", partialMatchingImages: [{url: "https://img/blog.jpg"}]},
+      {url: "https://www.pinterest.fr/pin/9", pageTitle: "Pin"}]}}]};
+  const w = monde((url, p, o) => /vision\.googleapis/.test(url) ? [200, visionRep]
+    : /api\.search\.brave\.com/.test(url) ? [200, {web: {results: [{title: "Polo maille bleu marine", url: "https://www.celio.com/polo", profile: {name: "celio"}}]}}]
+    : /serpapi\.com\/account/.test(url) ? [200, {total_searches_left: 0}] : base(url, p, o));
+  w.props.VISION_API_KEY = "v"; w.props.BRAVE_API_KEY = "b";
+  const prod = Object.assign({}, PRODUIT, {marque: "", url: "", image: "", nom: "polo bleu marine", categorie: "polo", genre: "homme",
+    requete: "polo homme manches longues bleu marine", requete2: "polo maille col boutonne marine"});
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [prod, photo, photo]}).result;
+  const v = w.appels.filter(a => /vision\.googleapis/.test(a.url));
+  assert.strictEqual(v.length, 1);
+  const pl = typeof v[0].payload === "string" ? JSON.parse(v[0].payload) : v[0].payload;
+  assert.strictEqual(pl.requests[0].image.content, "eA==");
+  assert.ok(!w.appels.some(a => /serpapi\.com\/search/.test(a.url)), "aucun credit SerpApi");
+  const qb = w.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).map(a => decodeURIComponent(a.url.match(/[?&]q=([^&]*)/)[1]));
+  assert.ok(qb.some(q => /^Izac /.test(q)), "recherche de la marque via Brave : " + qb.join(" / "));
+  assert.ok(qb.some(q => /maille bleu marine/.test(q)), "2e requete tiree des titres : " + qb.join(" / "));
+  const orig = rec.resultats.filter(r => r.original).map(r => r.url);
+  assert.ok(orig.includes("https://www.izac.fr/polo-marine-123.html"), "original Izac : " + orig.join());
+  assert.ok(!rec.resultats.some(r => /pinterest/.test(r.url)));
+  assert.strictEqual(rec.produit.marqueProbable, "Izac");
+  assert.ok(Object.keys(w.props).some(k => /^VISION_N_/.test(k) && w.props[k] === "1"), "compteur Vision");
+});
+
 test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), plafond mensuel", () => {
   const base = routeurBase();
   const pageBrave = {web: {results: [

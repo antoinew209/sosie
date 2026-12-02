@@ -15,7 +15,7 @@ cd apps-script && clasp push -f && clasp redeploy AKfycbyjXUAxr4QQlSnfFzsppL2rU_
 Puis commit + push de la page. Logs réels : `clasp logs --simplified` (en retard, lignes `[sosie] RECHERCHE / MANCHES`).
 
 ## Pipeline `trouver`
-candidats (Lens crop + Lens photo entière `exact_matches` + Shopping + Google ciblé si marque probable) → `dedoublonne_` → `verifierPages_` → `ordonne_` (exacts/marque d'abord) → 48 max → `classer_` (Gemini : similarite, memeArticle, suspect) → `sansDoublons_` (3 originaux max) → magasins LU (Maps).
+Vision Web Detection (photo exacte + indices, `VISION_API_KEY`, 900/mois) → SerpApi si quota (Lens visuel + Shopping ; Lens exact seulement sans Vision) → `marqueProbable_` (marque + requête tirée des titres) → recherche marque + Shopping 2 (SerpApi, sinon Brave) → Brave (`BRAVE_API_KEY`, 450/mois civil : 1 requête en complément, relais si SerpApi vide) → `dedoublonne_` → `ordonne_` → 48 max → `classer_` (similarite, memeArticle, suspect, liste, presse) → `sansDoublons_` → magasins LU.
 
 Original : même marque + `memeArticle` (ou page du site de la marque, similarité ≥ 8) ; sans marque connue, seulement page exacte. `suspect` → jamais original.
 

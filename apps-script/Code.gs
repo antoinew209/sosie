@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 photos brave';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 vision';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -162,6 +162,13 @@ function testerSources_() {
     l.push('Google Shopping « pull femme » : ' + (r.erreur ? 'ERREUR ' + r.erreur : lireShopping_(r.o).length + ' article(s) lus'));
     l.push('Detail : ' + JSON.stringify(DIAG_[0] || {}));
   }
+  var v = visionDispo_();
+  if (!v.cle) l.push('Vision : pas de cle VISION_API_KEY');
+  else {
+    var rv = visionWeb_(v.cle, null, 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/PNG_transparency_demonstration_1.png/280px-PNG_transparency_demonstration_1.png');
+    l.push('Vision (image test) : ' + (rv.erreur ? 'ERREUR ' + rv.erreur : rv.pages.length + ' page(s), indices : ' + rv.indices.slice(0, 3).join(', ')) +
+      ' ; ' + (v.reste - 1) + ' analyse(s) restante(s) ce mois sur ' + VISION_MOIS_MAX);
+  }
   var b = braveDispo_();
   if (!b.cle) l.push('Brave : pas de cle BRAVE_API_KEY');
   else {
@@ -193,6 +200,7 @@ function etat_() {
       gemini: !!sp.getProperty('GEMINI_API_KEY'),
       serpapi: !!sp.getProperty('SERPAPI_KEY'),
       brave: !!sp.getProperty('BRAVE_API_KEY'),
+      vision: !!sp.getProperty('VISION_API_KEY'),
       serpReste: Number(sp.getProperty('SERP_RESTE') || -1),
       modeleRecherche: modelesRecherche_()[0],
       recherchesJour: compteJour_(false),
@@ -434,34 +442,55 @@ function chercher_(produit, photo, db, entiere) {
   var notes = [], sources = [], cands = [];
   photo = photoPropre_(photo);
 
-  var serp = serpDispo_();
-  DIAG_.push({quotaSerpApi: serp.cle ? serp.reste : 'pas de cle', image: produit.image ? 'oui' : 'non', requete: produit.requete || ''});
+  // 02/12 : chaque source pour ce qu'elle fait le mieux (choix du user) :
+  //  - Vision Web Detection (gratuit, ~1000/mois) : pages a photo EXACTE + indices de marque -> l'original ;
+  //    remplace « Lens photo exacte » (1 credit SerpApi de moins par recherche photo)
+  //  - Gemini : marque probable et vrai nom de l'article d'apres ces pages ; puis classement
+  //  - SerpApi (250/mois) : Lens visuel (dupes ressemblants avec prix) + Shopping (prix)
+  //  - Brave (450/mois civil) : complement texte ; relais de Shopping et de la recherche de marque si SerpApi est vide
+  var serp = serpDispo_(), vision = visionDispo_(), brave = braveDispo_();
+  var serpActif = !!serp.cle && !(serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE);
+  DIAG_.push({quotaSerpApi: serp.cle ? serp.reste : 'pas de cle', vision: vision.cle ? vision.reste : 'pas de cle',
+    brave: brave.cle ? brave.reste : 'pas de cle', image: produit.image ? 'oui' : 'non', requete: produit.requete || ''});
   if (!serp.cle) notes.push('Google Lens et Shopping inactifs (pas de clé SerpApi).');
-  else if (serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE) notes.push('Quota SerpApi du mois épuisé : recherche Gemini seule.');
-  else {
-    var imgUrl = produit.image, fichier = null, fichier2 = null;
-    try {
+  else if (!serpActif) notes.push('Quota SerpApi du mois épuisé' + (brave.cle ? ' : Brave prend le relais.' : ' : recherche Gemini seule.'));
+  entiere = photoPropre_(entiere);
+  var photoExacte = entiere || photo, servis = 0, shoppingOk = false, indicesImage = [];
+  var fichier = null, fichier2 = null;
+  try {
+    // 1. Vision : la photo entiere (ou la piece) telle quelle
+    var visionOk = false;
+    if (vision.cle && vision.reste > 0 && (photoExacte || produit.image)) {
+      var tv0 = Date.now(), vw = visionWeb_(vision.cle, photoExacte, photoExacte ? '' : produit.image);
+      chrono_('vision', tv0);
+      if (vw.erreur) notes.push('Recherche par image (Vision) : ' + vw.erreur);
+      else {
+        visionOk = true;
+        cands = cands.concat(vw.pages);
+        indicesImage = vw.indices;
+        sources.push('Vision photo exacte (' + vw.pages.length + ')');
+      }
+    }
+    // 2. SerpApi : Lens visuel + Shopping (+ Lens exact seulement sans Vision)
+    var shopping2Differe = false;
+    if (serpActif) {
+      var imgUrl = produit.image;
       if (!imgUrl && photo) { var tf = Date.now(); fichier = photoPublique_(photo); imgUrl = fichier.url; chrono_("photoDrive", tf); }
       if (!imgUrl) notes.push('Google Lens non lancé : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vêtement seul pour l\'activer.');
-      // Lens et Shopping partent en meme temps
       var lots = [];
       if (imgUrl) lots.push({nom: 'Google Lens', params: paramsLens_(imgUrl, pays), lire: lireLens_});
-      entiere = photoPropre_(entiere);
-      if (entiere) {
+      if (entiere && !visionOk) {
+        // 03/12 : correspondances EXACTES de la photo entiere (lookbook de la marque, revendeurs)
         fichier2 = photoPublique_(entiere);
-        // 03/12 : correspondances EXACTES de la photo entiere (le lookbook de la marque d'origine, ses revendeurs) :
-        // c'est le seul signal fiable du modele original quand la marque n'est pas connue
         lots.push({nom: 'Google Lens photo exacte', params: paramsLens_(fichier2.url, pays, 'exact_matches'), lire: lireLens_});
       }
       if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
-      // 02/12 (accord du user) : 2e requete Shopping, autres mots-cles -> plus de dupes ressemblants (1 credit)
-      // 02/12 : avec la photo entiere, elle attend les titres des pages a photo exacte (« Bad Bunny wears ballet
-      // flats » : le vrai nom de l'article, que l'analyse de la photo appelait « chaussures vernies a brides »)
-      var shopping2Differe = !!(produit.requete2 && entiere);
+      // 02/12 : la 2e requete Shopping attend les titres des pages a photo exacte (« ballet flats » = le vrai nom)
+      shopping2Differe = !!(produit.requete2 && entiere);
       if (produit.requete2 && !shopping2Differe) lots.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, produit.requete2), lire: lireShopping_});
       var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
       chrono_('lensShopping', ts);
-      var servis = lots.length, shoppingOk = false;
+      servis += lots.length;
       repsSerp.forEach(function (r, i) {
         if (r.erreur) { notes.push(lots[i].nom + ' : ' + r.erreur); return; }
         var l = lots[i].lire(r.o);
@@ -469,35 +498,31 @@ function chercher_(produit, photo, db, entiere) {
         sources.push(lots[i].nom + (/Shopping/.test(lots[i].nom) ? ' « ' + lots[i].params.q + ' »' : '') + ' (' + l.length + ')');
         if (/Shopping/.test(lots[i].nom)) shoppingOk = true;
       });
-      // 03/12 (option choisie par le user) : la photo est souvent reprise par la presse (« Tyler, The Creator
-      // en Golf le Fleur ») sans que Lens trouve la marque elle-meme -> l'IA deduit la marque probable des
-      // pages a photo exacte, puis une recherche Google ciblee (1 credit) cherche le modele chez la marque.
-      var lots2 = [], requeteTitres = '';
-      if (!produit.marque && cands.filter(function (c) { return c.exact; }).length >= 2) {
-        try {
-          var tm = Date.now(), ident = marqueProbable_(produit, cands.filter(function (c) { return c.exact; }));
-          var id = ident && ident.marque ? ident : null;
-          requeteTitres = ident ? ident.requete : '';
-          chrono_('marque', tm);
-          DIAG_.push({marqueProbable: id ? id.marque + ' (' + id.confiance + ')' : 'aucune', requeteTitres: requeteTitres});
-          // 02/12 (economie de quota) : la marque a deja une fiche boutique parmi les candidats (son site ou un
-          // revendeur avec prix) -> l'original est sans doute la, pas de recherche ciblee (1 credit)
-          var dejaLa = id && cands.some(function (c) {
-            return !c.exact && memeMarque_(id.marque, [c.titre, c.marque, c.marchand, hote_(c.url)].join(' ')) && (c.prix > 0 || memeMarque_(id.marque, hote_(c.url)));
-          });
-          if (dejaLa) { produit.marqueProbable = id.marque; DIAG_.push({rechercheMarque: 'inutile, deja dans les candidats'}); }
-          if (id && !dejaLa) {
-            produit.marqueProbable = id.marque;
-            var pm = paramsMarque_(produit, id, pays);
-            lots2.push({nom: 'Google « ' + pm.q + ' »', params: pm, lire: lireOrganique_, marque: id.marque});
-          }
-        } catch (errM) { notes.push('Marque non identifiée : ' + errM.message); }
-      }
-      if (shopping2Differe) {
-        var rq2 = requeteTitres && norm_(requeteTitres) !== norm_(produit.requete) ? requeteTitres : produit.requete2;
-        lots2.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, rq2), lire: lireShopping_});
-      }
-      // recherche de la marque et 2e Shopping partent ensemble
+    }
+    // 3. Gemini : marque probable et nom courant de l'article, d'apres les pages a photo exacte (03/12)
+    var id = null, dejaLa = false, requeteTitres = '';
+    var exacts = cands.filter(function (c) { return c.exact; });
+    if (!produit.marque && (exacts.length >= 2 || (exacts.length && indicesImage.length))) {
+      try {
+        var tm = Date.now(), ident = marqueProbable_(produit, exacts, indicesImage);
+        id = ident && ident.marque ? ident : null;
+        requeteTitres = ident ? ident.requete : '';
+        chrono_('marque', tm);
+        DIAG_.push({marqueProbable: id ? id.marque + ' (' + id.confiance + ')' : 'aucune', requeteTitres: requeteTitres});
+        // 02/12 (economie) : la marque a deja une fiche boutique parmi les candidats -> pas de recherche ciblee
+        dejaLa = !!id && cands.some(function (c) {
+          return !c.exact && memeMarque_(id.marque, [c.titre, c.marque, c.marchand, hote_(c.url)].join(' ')) && (c.prix > 0 || memeMarque_(id.marque, hote_(c.url)));
+        });
+        if (id) produit.marqueProbable = id.marque;
+        if (dejaLa) DIAG_.push({rechercheMarque: 'inutile, deja dans les candidats'});
+      } catch (errM) { notes.push('Marque non identifiée : ' + errM.message); }
+    }
+    var rq2 = requeteTitres && norm_(requeteTitres) !== norm_(produit.requete) ? requeteTitres : produit.requete2;
+    // 4. Recherche de la marque + 2e Shopping : SerpApi si dispo, sinon Brave
+    var lots2 = [];
+    if (serpActif) {
+      if (id && !dejaLa) { var pm = paramsMarque_(produit, id, pays); lots2.push({nom: 'Google « ' + pm.q + ' »', params: pm, lire: lireOrganique_, marque: id.marque}); }
+      if (shopping2Differe) lots2.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, rq2), lire: lireShopping_});
       if (lots2.length) {
         var t2 = Date.now(), reps2 = serpLot_(serp.cle, lots2.map(function (l) { return l.params; }));
         chrono_('rechercheMarque', t2);
@@ -511,12 +536,33 @@ function chercher_(produit, photo, db, entiere) {
           if (/Shopping/.test(lo.nom)) shoppingOk = true;
         });
       }
-      // 02/12 : une photo de star reprise par 18 magazines remplissait le classement de pages de presse ; elles ont
-      // servi a trouver la marque et le nom de l'article -> 6 pages a photo exacte sans prix au plus
-      var nbExSansPrix = 0;
-      cands = cands.filter(function (c) { return !(c.exact && !(c.prix > 0)) || ++nbExSansPrix <= EXACTS_SANS_PRIX_MAX; });
-      // Assouplissement (choix du user 02/12) : criteres stricts d'abord ; s'ils donnent moins de
-      // SEUIL_CANDIDATS articles, on elargit palier par palier (1 credit chacun) jusqu'a en avoir assez.
+    }
+    if (brave.cle) {
+      // complement : 1 requete ; relais (SerpApi vide) : requete + 2e requete (titres) + recherche de la marque
+      var qb = [{q: produit.requete}];
+      if (!serpActif) {
+        if (rq2) qb.push({q: rq2});
+        if (id && !dejaLa) qb.push({q: paramsMarque_(produit, id, pays).q, marque: true});
+      }
+      qb = qb.filter(function (x) { return x.q; }).slice(0, Math.max(0, brave.reste));
+      if (qb.length) {
+        var tb = Date.now(), rb = braveLot_(brave.cle, qb.map(function (x) { return x.q; }), pays);
+        chrono_('brave', tb);
+        rb.forEach(function (r, i) {
+          if (r.erreur) { notes.push('Brave : ' + r.erreur); return; }
+          var lb = lireBrave_(r.o);
+          if (qb[i].marque) lb.forEach(function (c) { c.marqueCible = true; });
+          cands = cands.concat(lb);
+          sources.push('Brave « ' + qb[i].q + ' » (' + lb.length + ')');
+        });
+      } else notes.push('Brave : plafond mensuel atteint (' + BRAVE_MOIS_MAX + ' requêtes, pour rester dans le crédit gratuit).');
+    }
+    // 02/12 : une photo de star reprise par 18 magazines remplissait le classement ; elles ont servi a trouver
+    // la marque et le nom de l'article -> 6 pages a photo exacte sans prix au plus
+    var nbExSansPrix = 0;
+    cands = cands.filter(function (c) { return !(c.exact && !(c.prix > 0)) || ++nbExSansPrix <= EXACTS_SANS_PRIX_MAX; });
+    // 5. Assouplissement Shopping (choix du user 02/12), 1 palier au plus
+    if (serpActif) {
       var paliers = shoppingOk ? paliersShopping_(produit, pays) : [], n = 0;
       while (paliers.length && n < ASSOUPLIR_MAX && dedoublonne_(cands, produit).length < SEUIL_CANDIDATS) {
         var pa = paliers.shift(), r2 = serpLot_(serp.cle, [pa.params])[0];
@@ -528,28 +574,11 @@ function chercher_(produit, photo, db, entiere) {
         sources.push('Shopping assoupli ' + n + ' « ' + pa.params.q + ' »' + (pa.params.max_price ? '' : ' sans plafond de prix') + ' (' + l2.length + ')');
       }
       if (n) notes.push('Recherche assouplie en ' + n + ' palier(s) : les critères stricts donnaient trop peu d\'articles.');
-      consommeSerp_(servis);
-    } finally {
-      if (fichier) { try { fichier.fichier.setTrashed(true); } catch (e2) {} }
-      if (fichier2) { try { fichier2.fichier.setTrashed(true); } catch (e3) {} }
     }
-  }
-
-  // 02/12 : Brave Search (cle du user) : en complement de Shopping (1 requete), en relais quand SerpApi est vide (2)
-  var brave = braveDispo_();
-  if (brave.cle) {
-    var serpOk = sources.some(function (x) { return /Shopping/.test(x); });
-    var qb = [produit.requete].concat(serpOk ? [] : [produit.requete2]).filter(Boolean).slice(0, Math.max(0, brave.reste));
-    if (qb.length) {
-      var tb = Date.now(), rb = braveLot_(brave.cle, qb, pays);
-      chrono_('brave', tb);
-      rb.forEach(function (r, i) {
-        if (r.erreur) { notes.push('Brave : ' + r.erreur); return; }
-        var lb = lireBrave_(r.o);
-        cands = cands.concat(lb);
-        sources.push('Brave « ' + qb[i] + ' » (' + lb.length + ')');
-      });
-    } else notes.push('Brave : plafond mensuel atteint (' + BRAVE_MOIS_MAX + ' requêtes, pour rester dans le crédit gratuit).');
+  } finally {
+    if (servis) consommeSerp_(servis);
+    if (fichier) { try { fichier.fichier.setTrashed(true); } catch (e2) {} }
+    if (fichier2) { try { fichier2.fichier.setTrashed(true); } catch (e3) {} }
   }
 
   if (modelesRecherche_().length) { // seulement le jour ou la veille a trouve une recherche Google gratuite
@@ -638,6 +667,48 @@ function lireBrave_(o) {
       image: (x.thumbnail || {}).src || (x.thumbnail || {}).original || '', prix: prixTexte_(pr), origine: 'brave'});
   }).filter(function (c) { return c.url && c.titre; });
 }
+// ---------------------------------------------------------------------------
+// Google Cloud Vision, Web Detection (02/12) : pages qui montrent la meme photo + ce qu'elle reconnait.
+// 1000 unites gratuites par mois civil (facturation Google au mois civil) ; plafond ici 900. Cle VISION_API_KEY.
+// ---------------------------------------------------------------------------
+var VISION_MOIS_MAX = 900;
+function moisVision_() { return 'VISION_N_' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM'); }
+function visionDispo_() {
+  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('VISION_API_KEY');
+  if (!cle) return {cle: ''};
+  return {cle: cle, reste: VISION_MOIS_MAX - Number(sp.getProperty(moisVision_()) || 0)};
+}
+function visionWeb_(cle, photo, imageUrl) {
+  var sp = PropertiesService.getScriptProperties(), k = moisVision_();
+  sp.setProperty(k, String(Number(sp.getProperty(k) || 0) + 1)); // compte avant l'appel : jamais au-dela
+  var image = photo ? {content: photo.data} : {source: {imageUri: imageUrl}};
+  var rep, o = {};
+  try {
+    rep = UrlFetchApp.fetch('https://vision.googleapis.com/v1/images:annotate?key=' + encodeURIComponent(cle), {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({requests: [{image: image, features: [{type: 'WEB_DETECTION', maxResults: 30}]}]})
+    });
+    o = JSON.parse(rep.getContentText() || '{}');
+  } catch (e) { return {erreur: String(e.message || e).slice(0, 120)}; }
+  var code = rep.getResponseCode(), r0 = (o.responses || [])[0] || {};
+  var w = r0.webDetection || {};
+  DIAG_.push({moteur: 'vision', http: code, pages: (w.pagesWithMatchingImages || []).length, erreur: (o.error || r0.error || {}).message || ''});
+  if (code !== 200 || r0.error) return {erreur: 'HTTP ' + code + ' ' + String((o.error || r0.error || {}).message || '').slice(0, 100)};
+  return lireVision_(w);
+}
+function lireVision_(w) {
+  var pages = (w.pagesWithMatchingImages || []).filter(function (x) { return x.url && !HORS_BOUTIQUE.test(hote_(x.url)); }).slice(0, 24).map(function (x) {
+    var im = (x.fullMatchingImages || x.partialMatchingImages || [])[0] || {};
+    var c = cand_({titre: String(x.pageTitle || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() || hote_(x.url),
+      marchand: hote_(x.url).replace(/^www\./, ''), url: x.url, image: im.url || '', origine: 'vision'});
+    c.exact = true;
+    return c;
+  }).filter(function (c) { return c.url && c.titre; });
+  var indices = (w.bestGuessLabels || []).map(function (l) { return l.label; })
+    .concat((w.webEntities || []).filter(function (e) { return e.description && e.score >= 0.4; }).map(function (e) { return e.description; }))
+    .filter(Boolean).slice(0, 10);
+  return {pages: pages, indices: indices};
+}
 function urlSerp_(cle, params) {
   params.api_key = cle;
   return 'https://serpapi.com/search.json?' + Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
@@ -703,8 +774,9 @@ var SCHEMA_MARQUE = {
   },
   required: ['marque', 'modele', 'confiance', 'requete']
 };
-function marqueProbable_(produit, exacts) {
-  var liste = exacts.slice(0, 24).map(function (c) { return '- ' + c.titre + ' (' + hote_(c.url) + ')'; }).join('\n');
+function marqueProbable_(produit, exacts, indices) {
+  var liste = exacts.slice(0, 24).map(function (c) { return '- ' + c.titre + ' (' + hote_(c.url) + ')'; }).join('\n') +
+    (indices && indices.length ? '\n\nCe que la recherche par image reconnait sur la photo : ' + indices.join(', ') : '');
   var r = appelIA_({modeles: GEMINI_MODELES, schema: SCHEMA_MARQUE, max: 1000,
     systeme: 'Tu es un expert mode. Tu identifies la marque d\'un vetement.',
     texte: 'Vetement recherche :\n' + descProduit_(produit) + '\n\nPages web qui montrent exactement la meme photo :\n' + liste +
