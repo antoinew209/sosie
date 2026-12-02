@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 brave images';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 marque lisible';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -221,7 +221,7 @@ var SCHEMA_PRODUIT = {
   type: 'object',
   properties: {
     nom: {type: 'string', description: 'Nom court de l\'article, en francais'},
-    marque: {type: 'string', description: 'Marque, vide si inconnue'},
+    marque: {type: 'string', description: 'Marque SEULEMENT si elle est ecrite (fiche produit, logo ou etiquette lisible sur la photo) ; jamais devinee d\'apres le style ou la ressemblance ; vide sinon'},
     categorie: {type: 'string', description: 'Type de vetement ou accessoire, ex. jean, pull, baskets'},
     genre: {type: 'string', enum: ['femme', 'homme', 'mixte', 'enfant', 'inconnu']},
     couleur: {type: 'string'},

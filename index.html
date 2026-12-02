@@ -945,15 +945,18 @@ function listeAdaptee(rec, filtre) {
 }
 function liste(rec, filtre, seuil) {
   var p = rec.produit, ref = p.prix, budget = rec.budgetActif ? Number(p.budget) || 0 : 0;
+  // 03/12 : prix de depart inconnu -> celui de l'original trouve sert de reference (un pull a 2 000 € n'est pas un bon plan)
+  if (!(ref > 0)) ref = Math.min.apply(null, rec.resultats.filter(function (r) { return r.original && r.prix > 0; }).map(function (r) { return r.prix; }).concat([Infinity]));
+  if (!isFinite(ref)) ref = 0;
   // un article que l'IA n'a pas noté (ressemblance inconnue) ne sort que dans « Tout »
   var l = rec.resultats.filter(function (r) { return r.garder && !r.nonNote && !(budget > 0 && r.prix > budget); });
   var proches = function (r) { return r.similarite >= seuil; };
   var pasPlusCher = function (r) { return !(ref > 0) || !(r.prix > 0) || r.prix <= ref * 1.05; };
   if (filtre === 'rapport') {
-    l = l.filter(function (r) { return proches(r) && pasPlusCher(r) && r.prix > 0; })
+    l = l.filter(function (r) { return !r.original && proches(r) && pasPlusCher(r) && r.prix > 0 && !(ref > 0 && r.prix >= ref * 0.9); })
       .sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
   } else if (filtre === 'moins') {
-    l = l.filter(function (r) { return proches(r) && r.prix > 0 && (!(ref > 0) || r.prix < ref); })
+    l = l.filter(function (r) { return !r.original && proches(r) && r.prix > 0 && (!(ref > 0) || r.prix < ref); })
       .sort(function (a, b) { return a.prix - b.prix; });
   } else if (filtre === 'lu') {
     l = l.filter(function (r) { return luNiveau(r) > 0 && proches(r); })
