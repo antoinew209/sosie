@@ -578,6 +578,7 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
       return gem(JSON.stringify({resultats: lignes.map((l, i) => /golf le fleur/i.test(l)
         ? {i, marque: "Golf le Fleur", garder: false, memeArticle: false, similarite: 9, qualite: 7, qualiteConnue: false, raison: "lookbook", livreLu: "inconnu"}
         : /vogue/i.test(l) ? {i, marque: "", garder: false, memeArticle: false, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non"}
+        : /shopbop/i.test(l) ? {i, marque: "Wales Bonner", garder: true, memeArticle: false, similarite: 7, qualite: 5, qualiteConnue: false, raison: "presse ?", livreLu: "oui", presse: true}
         : /gq/i.test(l) ? {i, marque: "Golf le Fleur", garder: true, memeArticle: true, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non", presse: true}
         : {i, marque: "Fred Perry", garder: true, memeArticle: true, similarite: 9, qualite: 6, qualiteConnue: false, raison: "cricket", livreLu: "oui"}), conseil: ""}));
     }
@@ -587,7 +588,10 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   const special = (url) => {
     if (url.indexOf("engine=google_lens") >= 0 && /exact_matches/.test(url)) return [200, {exact_matches: [
       {title: "Tyler, The Creator en 13 looks", link: "https://www.vogue.fr/tyler", source: "Vogue"},
-      {title: "Tyler's favorite cap", link: "https://www.gq.com/tyler", source: "GQ"}]}];
+      {title: "Tyler's favorite cap", link: "https://www.gq.com/tyler", source: "GQ"},
+      {title: "Tyler wears Le Fleur knit", link: "https://www.shopbop.com/lefleur", source: "Shopbop"}]}];
+    if (url.indexOf("gq.com") >= 0) return [200, "<html><title>Tyler</title><p>article</p></html>"];
+    if (url.indexOf("shopbop.com") >= 0) return [200, '<meta property="og:type" content="product">'];
     if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
       {title: "Fred Perry Cable Knit", link: "https://www.careofcarl.fr/fp", source: "Care of Carl"}]}];
     if (url.indexOf("engine=google&") >= 0) return [200, {organic_results: [
@@ -605,6 +609,10 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   assert.ok(rec.resultats.find(r => /golflefleur/.test(r.url)).garder, "jamais ecarte");
   const gq = rec.resultats.find(r => /gq\.com/.test(r.url));
   assert.ok(gq && !gq.garder && !gq.original && gq.presse, "photo de presse sans prix retiree");
+  const v = w.ctx.handle({key: "k", fn: "verifier", args: [rec.id]}).result;
+  const gq2 = v.resultats.find(r => /gq\.com/.test(r.url)), sb = v.resultats.find(r => /shopbop/.test(r.url));
+  assert.ok(!gq2.garder && gq2.presse, "article lu sans prix ni produit : reste cache");
+  assert.ok(sb.garder && !sb.presse, "fiche produit reconnue apres lecture : la boutique revient");
 });
 
 test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originaux max", () => {

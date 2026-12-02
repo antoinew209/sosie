@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 sans presse';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 presse verifiee';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -771,11 +771,12 @@ function verifierPages_(cands, filtre) {
   var morts = {};
   aVerifier.forEach(function (i, k) {
     var c = cands[i], r = reps[k];
-    if (!r) { c.lienVerifie = false; return; }
+    if (!r) { c.lienVerifie = false; c.pageBloquee = true; return; }
     if (r.code === 404 || r.code === 410 || r.code === -1) { if (c.origine === 'ia') morts[i] = true; else c.lienVerifie = false; return; }
-    if (r.code >= 400) { c.lienVerifie = false; return; } // site ferme aux robots : on garde, non verifie
+    if (r.code >= 400) { c.lienVerifie = false; c.pageBloquee = true; return; } // site ferme aux robots : on garde, non verifie
     c.lienVerifie = true;
     var inf = infosPage_(r.html);
+    if (inf.produit) c.pageProduit = true;
     if (inf.prix > 0) { c.prix = inf.prix; c.devise = inf.devise || c.devise; c.prixVerifie = true; }
     if (!c.image && inf.image) c.image = inf.image;
     if (!c.marque && inf.marque) c.marque = inf.marque;
@@ -836,14 +837,26 @@ function economie_(o, produit) {
     o.economiePct = Math.round(100 * (produit.prix - o.prix) / produit.prix);
   }
 }
-function aVerifierApres_(c) { return c.garder && !c.prixVerifie && c.origine !== 'shopping' && c.lienVerifie === undefined; }
+function aVerifierApres_(c) { return (c.garder || c.presse) && !c.prixVerifie && c.origine !== 'shopping' && c.lienVerifie === undefined; }
+// 02/12 (demande du user) : une page jugee « presse » par Gemini reste cachee seulement si sa page, lue, ne montre
+// ni prix ni fiche produit ; page illisible ou boutique reconnue -> elle revient (ne jamais perdre une vraie boutique)
+function reprendPresse_(c) {
+  if (!c.presse || c.lienVerifie === undefined) return;
+  if (c.prix > 0 || c.pageProduit || c.pageBloquee || !c.lienVerifie) {
+    c.presse = false; c.garder = true;
+    if (c.presseOriginal) { c.original = true; c.similarite = 10; }
+  }
+  delete c.presseOriginal;
+}
 function verifierRecherche_(id) {
   CHRONO_ = {};
   var t = Date.now(), db = loadDb(), rec = db.recherches.filter(function (x) { return x.id === id; })[0];
   if (!rec) throw new Error('recherche introuvable');
-  var cibles = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return b.similarite - a.similarite; }).slice(0, VERIF_MAX);
+  var cibles = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || b.similarite - a.similarite; }).slice(0, VERIF_MAX);
   verifierPages_(cibles, function () { return true; });
-  cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; economie_(c, rec.produit); });
+  cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; reprendPresse_(c); economie_(c, rec.produit); });
+  // pages presse non ouvertes (au-dela de VERIF_MAX) : dans le doute, on les montre
+  rec.resultats.forEach(function (c) { if (c.presse && c.lienVerifie === undefined) { c.lienVerifie = false; c.pageBloquee = true; reprendPresse_(c); } });
   rec.verifie = true;
   rec.aVerifier = 0;
   rec.chrono = rec.chrono || {};
@@ -931,7 +944,7 @@ function classer_(produit, recolte, db) {
     // 03/12 : faux sites qui reprennent la photo (« DRIES VAN NOTEN ニット Tyler, The Creator » sur immobiliaresabina.it)
     if (n.suspect) { o.original = false; o.suspect = true; }
     // 02/12 (demande du user) : article de presse / photo de celebrite sans prix ni boutique -> retire
-    if (n.presse && !(c.prix > 0) && !memeMarque_(refMarque || o.marque, siteMarque)) { o.original = false; o.presse = true; n.garder = false; }
+    if (n.presse && !(c.prix > 0) && !memeMarque_(refMarque || o.marque, siteMarque)) { o.presseOriginal = o.original; o.original = false; o.presse = true; n.garder = false; }
     o.garder = !n.suspect && (n.garder !== false || o.original);
     o.similarite = o.original ? 10 : n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
     o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);
@@ -1450,6 +1463,7 @@ function infosPage_(html) {
   if (!o.nom) o.nom = meta('og:title');
   if (!o.image) o.image = meta('og:image') || meta('og:image:secure_url');
   if (!o.marque) o.marque = meta('product:brand') || meta('og:brand');
+  o.produit = produits.length > 0 || /product/i.test(meta('og:type')) || !!meta('product:price:amount');
   if (!o.prix) {
     var pm = Number(String(meta('product:price:amount') || meta('og:price:amount') || meta('price')).replace(',', '.'));
     if (pm > 0) { o.prix = pm; o.devise = meta('product:price:currency') || meta('og:price:currency') || meta('priceCurrency') || o.devise; }
