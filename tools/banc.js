@@ -432,9 +432,19 @@ test("rien trouve : resultat vide (pas d'interruption), chaque source expliquee,
   assert.ok(!r.error, r.error);
   const t = r.result.sources.concat(r.result.notes).join(" | ");
   assert.strictEqual(r.result.vide, true);
-  assert.ok(/Google Shopping \(0\)/.test(t) && /Google Lens non lanc[eé]/.test(t) && /Requ[eê]te Shopping/.test(t), t);
+  assert.ok(/Google Shopping « [^»]+ » \(0\)/.test(t) &&/Google Lens non lanc[eé]/.test(t) && /Requ[eê]te Shopping/.test(t), t);
   assert.strictEqual(w.ctx.handle({key: "k", fn: "data"}).result.historique.length, 0);
   assert.ok(!/google_domain/.test(w.appels.find(a => /google_shopping/.test(a.url)).url), "google_domain retire (regression du 02/12)");
+});
+
+test("2e requete Shopping : lancee en parallele, sans la marque, ignoree si identique", () => {
+  const w = monde(routeurBase());
+  const p = Object.assign({}, PRODUIT, {image: "", requete2: "jean brut coupe droite"});
+  w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  const qs = w.appels.filter(a => /google_shopping/.test(a.url)).map(a => decodeURIComponent(a.url.match(/[?&]q=([^&]*)/)[1]).replace(/\+/g, " "));
+  assert.ok(qs.some(q => /jean brut coupe droite/.test(q)) && qs.length >= 2, qs.join(" / "));
+  const o = w.ctx.produitPropre_({requete: "sac bowling cuir", requete2: "Prada sac bowling cuir", marque: "Prada"}, {}, "");
+  assert.strictEqual(o.requete2, "", "identique a la 1re une fois la marque retiree");
 });
 
 test("classement IA incomplet -> articles non notes gardes (5/10), note explicative", () => {

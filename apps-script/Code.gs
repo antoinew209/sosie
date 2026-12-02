@@ -24,13 +24,13 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 dupes';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 deux requetes';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
 var HISTORIQUE_MAX = 40;
 var RECHERCHES_MAX_JOUR = 0;           // 0 = pas de limite (demande du user 03/12) ; SerpApi garde son garde-fou mensuel
-var SERP_PAR_RECHERCHE = 2;            // Lens + Shopping
+var SERP_PAR_RECHERCHE = 3;            // Lens + 2 Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
 var ASSOUPLIR_MAX = 3;                 // paliers au plus (1 credit SerpApi chacun)
@@ -209,9 +209,10 @@ var SCHEMA_PRODUIT = {
     devise: {type: 'string', description: 'Code ISO, ex. EUR'},
     details: {type: 'array', items: {type: 'string'}, description: '3 a 6 details distinctifs (style, finitions, matiere)'},
     qualite: {type: 'string', description: 'Une phrase : ce qui fait la qualite de cet article (matiere, grammage, fabrication)'},
-    requete: {type: 'string', description: 'Requete Google Shopping en francais, 3 a 7 mots, SANS la marque, pour trouver des articles ressemblants'}
+    requete: {type: 'string', description: 'Requete Google Shopping en francais, 3 a 7 mots, SANS la marque : le type exact + ce qui le rend reconnaissable (forme, motif, matiere, detail : « chapeau paille tresse franges », pas « chapeau marron ») + la couleur'},
+    requete2: {type: 'string', description: 'Seconde requete Shopping, 3 a 6 mots, SANS la marque, avec d\'autres mots que la premiere (synonyme du type, autre detail distinctif, nom du style : « sac bowling cuir bicolore »), pour trouver d\'autres dupes'}
   },
-  required: ['nom', 'marque', 'categorie', 'genre', 'couleur', 'coupe', 'composition', 'prix', 'devise', 'details', 'qualite', 'requete']
+  required: ['nom', 'marque', 'categorie', 'genre', 'couleur', 'coupe', 'composition', 'prix', 'devise', 'details', 'qualite', 'requete', 'requete2']
 };
 var SYS_ANALYSE = 'Tu es un acheteur mode expert. On te donne un vetement ou accessoire (fiche produit, photo ou ' +
   'description). Decris-le pour pouvoir lui trouver des equivalents dans d\'autres marques : type exact, coupe, couleur, ' +
@@ -290,7 +291,7 @@ function analyser_(e) {
   o.chrono = CHRONO_;
   if (lecture) { lecture.methode = lu ? 'page' : methode; o.lecture = lecture; }
   console.log('[sosie] ANALYSE ' + JSON.stringify({texte: texte, site: hote_(url), photo: !!photo, contexte: !!contexte,
-    modele: r && r.modele, nom: o.nom, categorie: o.categorie, couleur: o.couleur, coupe: o.coupe, requete: o.requete,
+    modele: r && r.modele, nom: o.nom, categorie: o.categorie, couleur: o.couleur, coupe: o.coupe, requete: o.requete, requete2: o.requete2,
     image: !!o.image, details: o.details}));
   return o;
 }
@@ -320,6 +321,7 @@ function verifierManches_(o, images) {
   var net = function (v) { return String(v || '').replace(RE_SANS_MANCHES, '').replace(/\s+/g, ' ').trim(); };
   o.nom = net(o.nom) || o.categorie || 'Article';
   o.requete = net(o.requete) || [o.categorie, o.couleur].filter(Boolean).join(' ');
+  o.requete2 = net(o.requete2);
   o.details = (o.details || []).map(net).filter(String);
 }
 function imageIa_(u) {
@@ -344,12 +346,15 @@ function produitPropre_(p, infos, url) {
     qualite: s(p.qualite, 240),
     // requete de secours si Gemini n'en donne pas (page lue par url_context) : type + couleur, sinon le nom
     requete: s(p.requete, 80) || s([p.categorie, p.couleur].filter(Boolean).join(' '), 80) || s(infos.nom || p.nom, 80),
+    requete2: s(p.requete2, 80),
     image: infos.image || imageIa_(p.image),
     url: url || ''
   };
   if (o.marque && o.requete.toLowerCase().indexOf(o.marque.toLowerCase()) >= 0) {
     o.requete = o.requete.replace(new RegExp(echappeRe_(o.marque), 'ig'), '').replace(/\s+/g, ' ').trim();
   }
+  if (o.marque) o.requete2 = o.requete2.replace(new RegExp(echappeRe_(o.marque), 'ig'), '').replace(/\s+/g, ' ').trim();
+  if (norm_(o.requete2) === norm_(o.requete)) o.requete2 = '';
   return o;
 }
 
@@ -440,6 +445,8 @@ function chercher_(produit, photo, db, entiere) {
         lots.push({nom: 'Google Lens photo exacte', params: paramsLens_(fichier2.url, pays, 'exact_matches'), lire: lireLens_});
       }
       if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
+      // 02/12 (accord du user) : 2e requete Shopping, autres mots-cles -> plus de dupes ressemblants (1 credit)
+      if (produit.requete2) lots.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, produit.requete2), lire: lireShopping_});
       var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
       chrono_('lensShopping', ts);
       var servis = lots.length, shoppingOk = false;
@@ -447,8 +454,8 @@ function chercher_(produit, photo, db, entiere) {
         if (r.erreur) { notes.push(lots[i].nom + ' : ' + r.erreur); return; }
         var l = lots[i].lire(r.o);
         cands = cands.concat(l);
-        sources.push(lots[i].nom + ' (' + l.length + ')');
-        if (lots[i].nom === 'Google Shopping') shoppingOk = true;
+        sources.push(lots[i].nom + (/Shopping/.test(lots[i].nom) ? ' « ' + lots[i].params.q + ' »' : '') + ' (' + l.length + ')');
+        if (/Shopping/.test(lots[i].nom)) shoppingOk = true;
       });
       // 03/12 (option choisie par le user) : la photo est souvent reprise par la presse (« Tyler, The Creator
       // en Golf le Fleur ») sans que Lens trouve la marque elle-meme -> l'IA deduit la marque probable des
@@ -633,9 +640,9 @@ function plafondPrix_(produit) {
   var b = budget_(produit), ref = produit.prix > 0 && produit.devise === 'EUR' ? Math.ceil(produit.prix * 1.05) : 0;
   return b && ref ? Math.min(b, ref) : b || ref || 0;
 }
-function paramsShopping_(produit, pays) {
-  var g = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '';
-  var q = (produit.requete + (g && !new RegExp('\\b' + g + '\\b', 'i').test(produit.requete) ? ' ' + g : '')).trim(); // pas « homme homme »
+function paramsShopping_(produit, pays, requete) {
+  var g = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '', rq = requete || produit.requete;
+  var q = (rq + (g && !new RegExp('\\b' + g + '\\b', 'i').test(rq) ? ' ' + g : '')).trim(); // pas « homme homme »
   var params = {engine: 'google_shopping', q: q, gl: pays, hl: 'fr', safe: 'active'};
   var plafond = plafondPrix_(produit);
   if (plafond) params.max_price = plafond;
