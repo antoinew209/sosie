@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-02 ergonomie';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-02 piece-prioritaire';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -226,8 +226,15 @@ function analyser_(e) {
   if (infos.nom) consigne.push('Donnees structurees de la page : ' + JSON.stringify({nom: infos.nom, marque: infos.marque,
     prix: infos.prix, devise: infos.devise, matiere: infos.matiere, description: infos.description}));
   if (lu) consigne.push('Texte de la page (extrait) :\n' + infos.texte.slice(0, 9000));
-  if (texte) consigne.push('Precisions de l\'utilisateur : ' + texte);
-  if (photo) consigne.push('Une photo de l\'article est jointe.');
+  if (photo && texte) {
+    // photo + nom (mode tenue : piece decoupee) : seul l'article nomme compte, meme si la decoupe montre
+    // aussi d'autres vetements (02/12 : « chemise rose a motifs » decrite comme le pull porte dessus)
+    consigne.push('ARTICLE A DECRIRE (priorite absolue) : « ' + texte + ' ». Une photo est jointe : ne decris QUE cet ' +
+      'article, meme si d\'autres vetements ou accessoires sont visibles. Le type (categorie) doit etre celui de ce nom.');
+  } else {
+    if (texte) consigne.push('Precisions de l\'utilisateur : ' + texte);
+    if (photo) consigne.push('Une photo de l\'article est jointe.');
+  }
 
   var r, p, ti = Date.now(), methode = 'gemini';
   if (url && !lu) {

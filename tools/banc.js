@@ -554,6 +554,13 @@ test("detecter : cadres des visages renvoyes pour le floutage", () => {
   assert.strictEqual(r.visages[0].join(), "20,300,140,400");
 });
 
+test("analyser : photo + nom de piece -> consigne prioritaire sur cet article", () => {
+  const w = monde(routeurBase());
+  w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "chemise rose a motifs", photo: {data: "x", type: "image/jpeg"}}]});
+  const t = JSON.stringify(w.appels.find(a => a.payload && a.payload.model).payload.input);
+  assert.ok(/ARTICLE A DECRIRE/.test(t) && /chemise rose a motifs/.test(t) && !/Precisions de l'utilisateur/.test(t), t);
+});
+
 test("diagnostic : nombre d'articles et champs du premier", () => {
   const w = monde(routeurBase());
   const l = w.ctx.handle({key: "k", fn: "testerSources"}).result.join("\n");

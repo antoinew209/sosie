@@ -140,7 +140,9 @@
   .intro h3{margin:0 0 8px;font-size:1.25rem;}
   .intro p{margin:0 0 18px;line-height:1.45;color:var(--muted);}
   .intro .points{display:flex;justify-content:center;gap:6px;margin-bottom:16px;}
-  .intro .points i{width:8px;height:8px;border-radius:50%;background:var(--border);}
+  .intro .points i{width:10px;height:10px;border-radius:50%;background:var(--border);cursor:pointer;}
+  .intro .points{padding:6px 0;}
+  #intro{touch-action:pan-y;}
   .intro .points i.on{background:var(--accent);}
   .feuille-fond{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30;display:flex;align-items:flex-end;justify-content:center;}
   .feuille{background:var(--card);width:100%;max-width:680px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;
@@ -1000,10 +1002,18 @@ function rendreResultat() {
     var la = listeAdaptee(rec, FILTRE), l = la.l;
     if (VERIF_EN_COURS === rec.id) html += '<div class="muted small" style="margin:0 2px 8px;">⏳ On vérifie les prix sur les sites…</div>';
     if (la.assoupli) html += '<div class="alerte">Pas de dupe parfait : voici ce qui s\'en rapproche le plus.</div>';
-    html += l.length ? grille(l, 'resultats')
-      : '<div class="card vide">' + (FILTRE === 'lu' ? 'Rien d\'assez proche en magasin ou livré au Luxembourg.' :
+    if (l.length) html += grille(l, 'resultats');
+    else {
+      // filtre vide : on dit pourquoi et on propose directement quoi faire (pas de « ✕ en haut »)
+      var nTout = listeAdaptee(rec, 'tout').l.length, gardes = rec.resultats.filter(function (r) { return r.garder; }).length;
+      html += '<div class="card vide">' + (!gardes && nTout ? 'L\'IA a écarté tout ce qui a été trouvé (sans doute pas le même type de vêtement).' :
+        FILTRE === 'lu' ? 'Rien d\'assez proche en magasin ou livré au Luxembourg.' :
         FILTRE === 'moins' ? 'Rien d\'assez proche et moins cher.' : 'Rien d\'assez proche.') +
-        (rec.budgetActif ? '<br>Essaie sans le budget (✕ en haut).' : '') + '</div>';
+        '<div class="row" style="justify-content:center;margin-top:12px;">' +
+        (rec.budgetActif ? '<button class="secondary" id="vide-budget">Voir sans le budget</button>' : '') +
+        (FILTRE !== 'tout' && nTout ? '<button class="secondary" id="vide-tout">Voir tout (' + nTout + ')</button>' : '') +
+        '</div></div>';
+    }
   }
   // Détails techniques repliés (utile pour le dépannage, pas pour tous les jours)
   var bas = [];
@@ -1019,6 +1029,8 @@ function rendreResultat() {
     b.onclick = function () { FILTRE = b.dataset.f; lsSet('so-filtre', FILTRE); rendreResultat(); };
   });
   if ($('sans-budget')) $('sans-budget').onclick = function () { rec.budgetActif = false; rendreResultat(); };
+  if ($('vide-budget')) $('vide-budget').onclick = function () { rec.budgetActif = false; rendreResultat(); };
+  if ($('vide-tout')) $('vide-tout').onclick = function () { FILTRE = 'tout'; lsSet('so-filtre', FILTRE); rendreResultat(); };
   if ($('relancer')) $('relancer').onclick = function () {
     if (!$('entree').value.trim() && rec.produit.url) $('entree').value = rec.produit.url;
     lancer(true);
@@ -1246,7 +1258,32 @@ function pageIntro() {
   $('intro-points').innerHTML = INTRO.map(function (_, i) { return '<i class="' + (i === INTRO_I ? 'on' : '') + '"></i>'; }).join('');
 }
 function finIntro() { $('intro').hidden = true; lsSet('so-intro', '1'); }
-$('intro-suite').onclick = function () { if (INTRO_I < INTRO.length - 1) { INTRO_I++; pageIntro(); } else finIntro(); };
+function allerIntro(i) {
+  if (i < 0 || i >= INTRO.length || i === INTRO_I) return;
+  var sens = i > INTRO_I ? -1 : 1, carte = document.querySelector('#intro .card');
+  INTRO_I = i;
+  pageIntro();
+  // petit glissement pour montrer qu'on change d'écran
+  try { carte.animate([{transform: 'translateX(' + (-sens * 40) + 'px)', opacity: 0.3}, {transform: 'none', opacity: 1}], {duration: 220, easing: 'ease-out'}); } catch (e) {}
+}
+$('intro-suite').onclick = function () { if (INTRO_I < INTRO.length - 1) allerIntro(INTRO_I + 1); else finIntro(); };
+// Glisser du doigt : vers la gauche = écran suivant, vers la droite = écran précédent
+(function () {
+  var x0 = null, y0 = null;
+  $('intro').addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, {passive: true});
+  $('intro').addEventListener('touchend', function (e) {
+    if (x0 === null) return;
+    var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+    if (dx < 0) { if (INTRO_I < INTRO.length - 1) allerIntro(INTRO_I + 1); else finIntro(); }
+    else allerIntro(INTRO_I - 1);
+  }, {passive: true});
+})();
+$('intro-points').onclick = function (e) {
+  var p = e.target.closest('i');
+  if (p) allerIntro([].indexOf.call(this.children, p));
+};
 $('intro-passer').onclick = finIntro;
 $('revoir-intro').onclick = montrerIntro;
 
