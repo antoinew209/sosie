@@ -390,6 +390,8 @@ test("assouplissement : strict trop maigre -> paliers jusqu'a 20 articles, plus 
     return [200, shopListe(3, "sansplafond")];                                          // palier 1
   });
   w.ctx.SEUIL_CANDIDATS = 20;
+  assert.strictEqual(w.ctx.ASSOUPLIR_MAX, 1, "1 palier en production (quota, 02/12)");
+  w.ctx.ASSOUPLIR_MAX = 3; // le test verifie l'enchainement des paliers
   const p = Object.assign({}, PRODUIT, {image: "", categorie: "pull", couleur: "marron", genre: "femme"});
   const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
   assert.ok(!r.error, r.error);
@@ -413,13 +415,13 @@ test("assouplissement : strict deja riche (>= 20) -> aucun palier, aucun credit 
   assert.ok(!r.result.notes.some(n => /assouplie/.test(n)));
 });
 
-test("assouplissement : tout est vide -> 3 paliers au plus puis resultat vide explique", () => {
+test("assouplissement : tout est vide -> 1 palier au plus (02/12) puis resultat vide explique", () => {
   const base = routeurBase();
   const w = monde((url, p) => /engine=google_shopping/.test(url) ? [200, {}] : base(url, p));
   w.ctx.SEUIL_CANDIDATS = 20;
   const p = Object.assign({}, PRODUIT, {image: "", categorie: "pull", couleur: "marron", genre: "femme"});
   const r = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
-  assert.strictEqual(w.appels.filter(a => /google_shopping/.test(a.url)).length, 4);
+  assert.strictEqual(w.appels.filter(a => /google_shopping/.test(a.url)).length, 2, "strict + 1 palier");
   assert.strictEqual(r.result.vide, true);
   assert.ok(r.result.notes.some(n => /Google Lens non lanc[eé]/.test(n)));
 });

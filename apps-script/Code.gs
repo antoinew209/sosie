@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 deux requetes';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 economie quota';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -33,7 +33,7 @@ var RECHERCHES_MAX_JOUR = 0;           // 0 = pas de limite (demande du user 03/
 var SERP_PAR_RECHERCHE = 3;            // Lens + 2 Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
-var ASSOUPLIR_MAX = 3;                 // paliers au plus (1 credit SerpApi chacun)
+var ASSOUPLIR_MAX = 1;                 // 02/12 : 1 palier au plus (quota SerpApi epuise en un jour avec 3)
 var CANDIDATS_MAX = 48;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
 var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
@@ -465,7 +465,13 @@ function chercher_(produit, photo, db, entiere) {
           var tm = Date.now(), id = marqueProbable_(produit, cands.filter(function (c) { return c.exact; }));
           chrono_('marque', tm);
           DIAG_.push({marqueProbable: id ? id.marque + ' (' + id.confiance + ')' : 'aucune'});
-          if (id) {
+          // 02/12 (economie de quota) : la marque a deja une fiche boutique parmi les candidats (son site ou un
+          // revendeur avec prix) -> l'original est sans doute la, pas de recherche ciblee (1 credit)
+          var dejaLa = id && cands.some(function (c) {
+            return !c.exact && memeMarque_(id.marque, [c.titre, c.marque, c.marchand, hote_(c.url)].join(' ')) && (c.prix > 0 || memeMarque_(id.marque, hote_(c.url)));
+          });
+          if (dejaLa) { produit.marqueProbable = id.marque; DIAG_.push({rechercheMarque: 'inutile, deja dans les candidats'}); }
+          if (id && !dejaLa) {
             produit.marqueProbable = id.marque;
             var pm = paramsMarque_(produit, id, pays), rm = serpLot_(serp.cle, [pm])[0];
             servis++;
