@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 prix extraits';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 ebay';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -560,6 +560,8 @@ function chercher_(produit, photo, db, entiere) {
         qb.push({q: rq2 || produit.requete, images: true});
         // 03/12 : marque entre guillemets (« Golf le Fleur » sans guillemets ramenait des pulls de golf Decathlon)
         if (id && !dejaLa) qb.push({q: '"' + id.marque + '" ' + paramsMarque_(produit, id, pays).q.slice(id.marque.length).trim(), marque: true});
+        // 03/12 : l'original d'occasion (le user attendait l'annonce eBay) : marque + type d'article sur eBay
+        if (id) qb.push({q: '"' + id.marque + '" ' + (produit.categorie || produit.nom || '') + ' site:ebay.fr', marque: true});
       }
       // 03/12 : sans le genre, Brave renvoyait des pulls femme pour un pull homme
       var gb = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '';
@@ -990,7 +992,10 @@ function mauvaisGenre_(c, produit) {
 }
 var TITRE_LISTE = /\b(page \d+|collections?|nouvelle collection|outlet|braderie|soldes|selection|boutique de mode|tous les|toutes les|pulls|polos|chemises|robes|pantalons|vestes|manteaux|jupes|sweats|cardigans|blousons|t shirts|tee shirts|chemisiers|tops)\b/;
 var URL_LISTE = /\/(collections?|categor(y|ies|ie)|c|rayon|catalogue|shop-by)\/[^\/?]*\/?(\?|$)/i;
+// 03/12 : pages de resultats des places de marche (eBay « Golf wang dans t-shirts pour homme » sortait « original »)
+var URL_MARCHE_LISTE = /\/\/([a-z]+\.)?ebay\.[a-z.]+\/(b|sch|str|e)\/|\/\/([a-z]+\.)?vinted\.[a-z.]+\/(catalog|brand|member)|\/\/([a-z]+\.)?amazon\.[a-z.]+\/(s|stores)([\/?]|$)/i;
 function pageCategorie_(c) {
+  if (!c.exact && URL_MARCHE_LISTE.test(String(c.url || ''))) return true;
   if (c.origine !== 'brave' || c.prix > 0 || c.exact) return false; // Shopping et Lens : fiches produit
   if (URL_PRODUIT.test(c.url)) return false;
   return TITRE_LISTE.test(norm_(c.titre)) || URL_LISTE.test(c.url) || /^https?:\/\/[^\/]+\/?$/.test(c.url);

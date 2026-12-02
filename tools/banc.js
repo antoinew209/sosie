@@ -957,6 +957,9 @@ test("prix : extrait Brave (site ferme aux robots) et doublon qui apporte le pri
   assert.strictEqual(d.length, 1);
   assert.strictEqual(d[0].prix, 42);
   assert.strictEqual(d[0].image, "https://x.fr/a.jpg");
+  // page de resultats eBay (meme avec un prix) : jamais une fiche, donc jamais l'original
+  assert.strictEqual(ctx.pageCategorie_({url: "https://www.ebay.fr/b/Golf-Wang-T-shirts-pour-homme/15687/bn_7023", origine: "brave", prix: 35.99, titre: "Golf wang dans t-shirts pour homme | eBay"}), true);
+  assert.strictEqual(ctx.pageCategorie_({url: "https://www.ebay.fr/itm/1234567890", origine: "brave", prix: 120, titre: "Pull Golf Wang"}), false);
 });
 
 console.log("\n" + ok + " tests passes");
