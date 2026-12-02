@@ -183,7 +183,7 @@
           <span style="flex:1;">Photo ajoutée</span>
           <button class="link" id="photo-retirer" type="button">Retirer</button>
         </div>
-        <div class="astuce">🙈 Les visages sont floutés avant la recherche. Le top : une photo du vêtement seul.</div>
+        <div class="astuce" id="astuce-flou">🙈 Les visages sont floutés avant la recherche. Le top : une photo du vêtement seul.</div>
       </div>
       <div class="budget-ligne">
         <label for="budget">💸 Budget max <span class="muted">(facultatif)</span></label>
@@ -260,10 +260,17 @@
     </div>
 
     <h2>Tes photos</h2>
-    <div class="card muted" style="line-height:1.45;">
-      Pour trouver les dupes, tes photos sont analysées par des services de Google (Gemini et Google Lens).
-      Les visages sont floutés par l'app avant la recherche, mais le repérage voit la photo une fois :
-      évite les photos où l'on te reconnaît, une photo du vêtement seul suffit.
+    <div class="card" style="line-height:1.45;">
+      <label class="row" style="flex-wrap:nowrap;font-weight:600;cursor:pointer;">
+        <input type="checkbox" id="pref-flou" style="width:22px;height:22px;accent-color:var(--accent);flex:none;">
+        <span>Flouter les visages avant la recherche (conseillé)</span>
+      </label>
+      <div class="muted small" style="margin-top:6px;">Pour une photo trouvée sur internet (campagne, lookbook de la marque), décoche :
+        Google Lens retrouve alors mieux le modèle original exact.</div>
+      <div class="muted small" style="margin-top:10px;">
+        Pour trouver les dupes, tes photos sont analysées par des services de Google (Gemini et Google Lens).
+        Le repérage voit la photo une fois avant le floutage : évite les photos où l'on te reconnaît, une photo du vêtement seul suffit.
+      </div>
     </div>
 
     <details class="avance">
@@ -406,7 +413,7 @@ function appel(fn, args, delai) {
 // ---------------------------------------------------------------------------
 var ETAT = null, PHOTO = null, REC = null, FILTRE = lsGet('so-filtre') || 'rapport', EN_COURS = false;
 try { ETAT = JSON.parse(lsGet('so-etat') || 'null'); } catch (e) {}
-var PREFS = {budget: 0, rayon: '', taille: ''};
+var PREFS = {budget: 0, rayon: '', taille: '', flou: true};
 try { PREFS = Object.assign(PREFS, JSON.parse(lsGet('so-prefs') || '{}')); } catch (e) {}
 function majPrefs(p) { PREFS = Object.assign(PREFS, p); lsSet('so-prefs', JSON.stringify(PREFS)); }
 var FAVORIS = [];
@@ -619,7 +626,11 @@ function flouterVisages(src, visages) {
     var g = c.getContext('2d');
     g.drawImage(img, 0, 0);
     visages.forEach(function (v) {
-      var r = cadrePx(v, W, H, 0.25), pw = 5, ph = Math.max(5, Math.round(5 * r.h / r.w)); // ~5 gros pavés : visage méconnaissable
+      // marge sur les côtés et en haut, jamais vers le bas : sinon la mosaïque mange le col du vêtement
+      // (02/12 : col en V rayé du pull Golf le Fleur flouté, Lens ne le reconnaissait plus)
+      var r = cadrePx([v[0], v[1], v[2], v[3]], W, H, 0.15), bas = v[2] / 1000 * H;
+      r.h = Math.max(1, Math.round(Math.min(r.y + r.h, bas) - r.y));
+      var pw = 5, ph = Math.max(3, Math.round(5 * r.h / r.w)); // ~5 gros pavés : visage méconnaissable
       var t = document.createElement('canvas'); t.width = pw; t.height = ph;
       t.getContext('2d').drawImage(c, r.x, r.y, r.w, r.h, 0, 0, pw, ph);
       g.imageSmoothingEnabled = false;
@@ -650,7 +661,8 @@ function preparerPhoto(force, photoSeule) {
   appelRetente('detecter', [PHOTO], 60000).then(function (r) {
     r = r || {};
     pieces = r.pieces || [];
-    return flouterVisages('data:' + PHOTO.type + ';base64,' + PHOTO.data, r.visages).then(function (flou) {
+    // floutage désactivable (photo de campagne trouvée sur internet : Lens retrouve mieux l'original exact)
+    return flouterVisages('data:' + PHOTO.type + ';base64,' + PHOTO.data, PREFS.flou === false ? [] : r.visages).then(function (flou) {
       if (flou) {
         PHOTO = {data: flou.split(',')[1], type: 'image/jpeg'};
         $('photo-apercu').src = flou;
@@ -814,6 +826,10 @@ function diagnostic(rec) {
     article: {site: hote(p.url), nom: p.nom, prix: p.prix, prixVerifie: p.prixVerifie, image: !!p.image, requete: p.requete, categorie: p.categorie, couleur: p.couleur, budget: p.budget || 0, lecture: p.lecture},
     sources: rec.sources, notes: rec.notes, appels: rec.diag,
     resultats: (rec.resultats || []).length, gardes: (rec.resultats || []).filter(function (r) { return r.garder; }).length,
+    // chaque article trouvé : source | site | marque | prix | gardé ou écarté | original | ressemblance
+    articles: (rec.resultats || []).slice(0, 40).map(function (r) {
+      return [r.origine, hote(r.url), r.marque || r.marchand, r.prix || '?', r.garder ? 'gardé' : 'écarté', r.original ? 'ORIGINAL' : '', r.similarite].join(' | ');
+    }),
     temps: rec.chrono
   }, null, 1);
 }
@@ -1000,6 +1016,9 @@ function rendreResultat() {
       if (f.siPresent && !n) return '';
       return '<button data-f="' + f.k + '" class="' + (f.k === FILTRE ? 'on' : '') + '">' + f.t + ' (' + n + ')</button>';
     }).join('') + '</div>';
+    // le modèle original trouvé ailleurs : toujours en tête, quel que soit le filtre et même sans prix
+    var originaux = rec.resultats.filter(function (r) { return r.original; });
+    if (originaux.length) html += '<h2 style="margin-top:4px;">⭐ Le modèle original, trouvé ici</h2>' + grille(originaux, 'originaux') + '<h2>Les dupes</h2>';
     var la = listeAdaptee(rec, FILTRE), l = la.l;
     if (VERIF_EN_COURS === rec.id) html += '<div class="muted small" style="margin:0 2px 8px;">⏳ On vérifie les prix sur les sites…</div>';
     if (la.assoupli) html += '<div class="alerte">Pas de dupe parfait : voici ce qui s\'en rapproche le plus.</div>';
@@ -1175,11 +1194,19 @@ function rendreHistorique() {
 function rendrePrefs() {
   document.querySelectorAll('#pref-rayon button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === (PREFS.rayon || '')); });
   $('pref-taille').value = PREFS.taille || '';
+  $('pref-flou').checked = PREFS.flou !== false;
+  if (PREFS.flou === false) $('astuce-flou').textContent = 'Visages non floutés (réglage). Le top : une photo du vêtement seul.';
   $('pref-budget').value = PREFS.budget > 0 ? PREFS.budget : '';
 }
 document.querySelectorAll('#pref-rayon button').forEach(function (b) {
   b.onclick = function () { majPrefs({rayon: b.dataset.v}); rendrePrefs(); toast('Enregistré'); };
 });
+$('pref-flou').onchange = function () {
+  majPrefs({flou: this.checked});
+  $('astuce-flou').textContent = this.checked ? '🙈 Les visages sont floutés avant la recherche. Le top : une photo du vêtement seul.'
+    : 'Visages non floutés (réglage). Le top : une photo du vêtement seul.';
+  toast('Enregistré');
+};
 $('pref-taille').onchange = function () { majPrefs({taille: this.value.trim().slice(0, 30)}); toast('Enregistré'); };
 $('pref-budget').onchange = function () {
   var b = Math.round(Number(this.value));
