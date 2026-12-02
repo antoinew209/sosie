@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 titres';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 brave';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -162,6 +162,13 @@ function testerSources_() {
     l.push('Google Shopping « pull femme » : ' + (r.erreur ? 'ERREUR ' + r.erreur : lireShopping_(r.o).length + ' article(s) lus'));
     l.push('Detail : ' + JSON.stringify(DIAG_[0] || {}));
   }
+  var b = braveDispo_();
+  if (!b.cle) l.push('Brave : pas de cle BRAVE_API_KEY');
+  else {
+    var rb = braveLot_(b.cle, ['pull femme'], 'fr')[0];
+    l.push('Brave « pull femme » : ' + (rb.erreur ? 'ERREUR ' + rb.erreur : lireBrave_(rb.o).length + ' page(s) lues') + ' ; ' +
+      (b.reste - 1) + ' requete(s) restante(s) ce mois sur ' + BRAVE_MOIS_MAX);
+  }
   if (!g) l.push('Gemini : pas de cle GEMINI_API_KEY');
   else {
     var q = requeteGemini_(g, GEMINI_MODELES[0], {entree: 'Dis bonjour.', max: 100});
@@ -185,6 +192,7 @@ function etat_() {
     config: {
       gemini: !!sp.getProperty('GEMINI_API_KEY'),
       serpapi: !!sp.getProperty('SERPAPI_KEY'),
+      brave: !!sp.getProperty('BRAVE_API_KEY'),
       serpReste: Number(sp.getProperty('SERP_RESTE') || -1),
       modeleRecherche: modelesRecherche_()[0],
       recherchesJour: compteJour_(false),
@@ -527,6 +535,23 @@ function chercher_(produit, photo, db, entiere) {
     }
   }
 
+  // 02/12 : Brave Search (cle du user) : en complement de Shopping (1 requete), en relais quand SerpApi est vide (2)
+  var brave = braveDispo_();
+  if (brave.cle) {
+    var serpOk = sources.some(function (x) { return /Shopping/.test(x); });
+    var qb = [produit.requete].concat(serpOk ? [] : [produit.requete2]).filter(Boolean).slice(0, Math.max(0, brave.reste));
+    if (qb.length) {
+      var tb = Date.now(), rb = braveLot_(brave.cle, qb, pays);
+      chrono_('brave', tb);
+      rb.forEach(function (r, i) {
+        if (r.erreur) { notes.push('Brave : ' + r.erreur); return; }
+        var lb = lireBrave_(r.o);
+        cands = cands.concat(lb);
+        sources.push('Brave « ' + qb[i] + ' » (' + lb.length + ')');
+      });
+    } else notes.push('Brave : plafond mensuel atteint (' + BRAVE_MOIS_MAX + ' requêtes, pour rester dans le crédit gratuit).');
+  }
+
   if (modelesRecherche_().length) { // seulement le jour ou la veille a trouve une recherche Google gratuite
     try {
       var g = rechercheGemini_(produit, pays);
@@ -574,6 +599,43 @@ function majQuotaSerp_(cle) {
 function consommeSerp_(n) {
   var sp = PropertiesService.getScriptProperties(), brut = sp.getProperty('SERP_RESTE'), r = Number(brut);
   if (brut !== null && !isNaN(r) && r >= 0) sp.setProperty('SERP_RESTE', String(Math.max(0, r - n)));
+}
+// ---------------------------------------------------------------------------
+// Brave Search API (02/12) : 5 $ de credit offert par mois (~1000 requetes), carte du user au-dela.
+// Plafond ici a 900 par mois civil pour ne jamais payer. Cle BRAVE_API_KEY (proprietes du script).
+// ---------------------------------------------------------------------------
+var BRAVE_MOIS_MAX = 900;
+function moisBrave_() { return 'BRAVE_N_' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM'); }
+function braveDispo_() {
+  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('BRAVE_API_KEY');
+  if (!cle) return {cle: ''};
+  return {cle: cle, reste: BRAVE_MOIS_MAX - Number(sp.getProperty(moisBrave_()) || 0)};
+}
+function braveLot_(cle, requetes, pays) {
+  var sp = PropertiesService.getScriptProperties(), k = moisBrave_();
+  sp.setProperty(k, String(Number(sp.getProperty(k) || 0) + requetes.length)); // compte avant l'appel : jamais au-dela
+  var reps;
+  try {
+    reps = UrlFetchApp.fetchAll(requetes.map(function (q) {
+      return {url: 'https://api.search.brave.com/res/v1/web/search?q=' + encodeURIComponent(q) + '&country=' +
+        String(pays || 'fr').toUpperCase() + '&search_lang=fr&count=20&safesearch=moderate&result_filter=web',
+        headers: {'X-Subscription-Token': cle, 'Accept': 'application/json'}, muteHttpExceptions: true};
+    }));
+  } catch (e) { return requetes.map(function () { return {erreur: String(e.message || e).slice(0, 120)}; }); }
+  return reps.map(function (r) {
+    var code = r.getResponseCode(), o = {};
+    try { o = JSON.parse(r.getContentText() || '{}'); } catch (e2) {}
+    DIAG_.push({moteur: 'brave', http: code, nb: ((o.web || {}).results || []).length});
+    if (code !== 200) return {erreur: 'HTTP ' + code + (code === 429 ? ' (limite Brave)' : code === 401 || code === 403 ? ' (cle refusee)' : '')};
+    return {o: o};
+  });
+}
+function lireBrave_(o) {
+  return ((o.web || {}).results || []).filter(function (x) { return x.url && !HORS_BOUTIQUE.test(hote_(x.url)); }).slice(0, 15).map(function (x) {
+    var pr = (x.product || {}).price || ((x.product_cluster || [])[0] || {}).price;
+    return cand_({titre: String(x.title || '').replace(/<[^>]+>/g, ''), marchand: (x.profile || {}).name || hote_(x.url), url: x.url,
+      image: (x.thumbnail || {}).src || (x.thumbnail || {}).original || '', prix: prixTexte_(pr), origine: 'brave'});
+  }).filter(function (c) { return c.url && c.titre; });
 }
 function urlSerp_(cle, params) {
   params.api_key = cle;

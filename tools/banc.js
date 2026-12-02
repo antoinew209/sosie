@@ -582,6 +582,35 @@ test("analyser : photo + nom de piece -> consigne prioritaire sur cet article", 
   assert.ok(/ARTICLE A DECRIRE/.test(t) && /chemise rose a motifs/.test(t) && !/Precisions de l'utilisateur/.test(t), t);
 });
 
+test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), plafond mensuel", () => {
+  const base = routeurBase();
+  const pageBrave = {web: {results: [
+    {title: "Ballerines <strong>homme</strong> cuir verni", url: "https://www.boutique.fr/ballerines", profile: {name: "Boutique"}, thumbnail: {src: "https://img/b.jpg"}},
+    {title: "Pin", url: "https://www.pinterest.fr/pin/1"}]}};
+  const routeur = (url, p) => /api\.search\.brave\.com/.test(url) ? [200, pageBrave]
+    : /serpapi\.com\/account/.test(url) ? [200, {total_searches_left: 0}] : base(url, p);
+  const w = monde(routeur);
+  w.props.BRAVE_API_KEY = "b";
+  const p = Object.assign({}, PRODUIT, {image: "", requete2: "ballerines homme"});
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]}).result;
+  const appelsB = w.appels.filter(a => /api\.search\.brave\.com/.test(a.url));
+  assert.strictEqual(appelsB.length, 2, "SerpApi vide : requete + requete2");
+  assert.ok(!w.appels.some(a => /serpapi\.com\/search/.test(a.url)), "aucun appel SerpApi payant");
+  const b = rec.resultats.find(r => /boutique\.fr/.test(r.url));
+  assert.ok(b && b.titre === "Ballerines homme cuir verni" && b.origine === "brave" && b.image, JSON.stringify(b));
+  assert.ok(!rec.resultats.some(r => /pinterest/.test(r.url)), "Pinterest filtre");
+  const cle = Object.keys(w.props).find(k => /^BRAVE_N_/.test(k));
+  assert.strictEqual(w.props[cle], "2");
+  w.props[cle] = String(w.ctx.BRAVE_MOIS_MAX);
+  const r2 = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, p, {requete: "autre jean"}), null]}).result;
+  assert.strictEqual(w.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 2, "plafond : plus d'appel");
+  assert.ok(r2.notes.some(n => /plafond mensuel/.test(n)), r2.notes.join(" | "));
+  const w2 = monde(routeurBase());
+  w2.props.BRAVE_API_KEY = "b";
+  w2.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
+  assert.strictEqual(w2.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 1, "SerpApi ok : 1 requete Brave en complement");
+});
+
 test("titres de presse -> 2e requete Shopping avec le vrai nom de l'article ; 6 pages presse au plus", () => {
   const base = routeurBase({gemini: (p, outils, t) => {
     if (p.response_format && /meme photo :/.test(t)) return gem(JSON.stringify({marque: "Dries Van Noten", modele: "ballerines", confiance: "moyenne", requete: "ballerines Dries Van Noten homme cuir verni noir"}));
