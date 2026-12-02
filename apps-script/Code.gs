@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 journal';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 lens-entiere';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -112,14 +112,14 @@ var FUNCTIONS = {
   chercher: function (produit, photo) { return chercher_(produit || {}, photo || null); },
   classer: function (produit, recolte) { return classer_(produit || {}, recolte || {}); },
   // recolte + classement en un seul appel (une seule lecture et une seule ecriture Drive)
-  trouver: function (produit, photo) {
+  trouver: function (produit, photo, entiere) {
     CHRONO_ = {};
     DIAG_ = [];
     produit = produit || {};
     delete produit.chrono;
     var t = Date.now(), db = loadDb();
     chrono_('drive', t);
-    return classer_(produit, chercher_(produit, photo || null, db), db);
+    return classer_(produit, chercher_(produit, photo || null, db, entiere || null), db);
   },
   // verification des prix sur les pages marchandes, lancee par l'app APRES l'affichage des resultats
   verifier: function (id) { return verifierRecherche_(id); },
@@ -377,7 +377,9 @@ function detecter_(photo) {
 // ---------------------------------------------------------------------------
 // 2. Recolte des candidats : Google Lens, Google Shopping, recherche Gemini
 // ---------------------------------------------------------------------------
-function chercher_(produit, photo, db) {
+// entiere : photo complete d une tenue, cherchee AUSSI par Lens (la piece decoupee seule ne retrouvait plus
+// le lookbook Golf le Fleur, 03/12) ; 1 requete de plus.
+function chercher_(produit, photo, db, entiere) {
   db = db || loadDb();
   var pays = db.reglages.pays || 'fr';
   var notes = [], sources = [], cands = [];
@@ -388,13 +390,18 @@ function chercher_(produit, photo, db) {
   if (!serp.cle) notes.push('Google Lens et Shopping inactifs (pas de clé SerpApi).');
   else if (serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE) notes.push('Quota SerpApi du mois épuisé : recherche Gemini seule.');
   else {
-    var imgUrl = produit.image, fichier = null;
+    var imgUrl = produit.image, fichier = null, fichier2 = null;
     try {
       if (!imgUrl && photo) { var tf = Date.now(); fichier = photoPublique_(photo); imgUrl = fichier.url; chrono_("photoDrive", tf); }
       if (!imgUrl) notes.push('Google Lens non lancé : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vêtement seul pour l\'activer.');
       // Lens et Shopping partent en meme temps
       var lots = [];
       if (imgUrl) lots.push({nom: 'Google Lens', params: paramsLens_(imgUrl, pays), lire: lireLens_});
+      entiere = photoPropre_(entiere);
+      if (entiere) {
+        fichier2 = photoPublique_(entiere);
+        lots.push({nom: 'Google Lens photo entiere', params: paramsLens_(fichier2.url, pays), lire: lireLens_});
+      }
       if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
       var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
       chrono_('lensShopping', ts);
@@ -422,6 +429,7 @@ function chercher_(produit, photo, db) {
       consommeSerp_(servis);
     } finally {
       if (fichier) { try { fichier.fichier.setTrashed(true); } catch (e2) {} }
+      if (fichier2) { try { fichier2.fichier.setTrashed(true); } catch (e3) {} }
     }
   }
 

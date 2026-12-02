@@ -556,7 +556,7 @@ function montrerErreur(prefixe, e) {
   $('erreur').hidden = false;
 }
 // Un article : lecture puis recherche + comparaison. Rend la recherche (rec) ou une erreur.
-function chercherUn(entree, photo, visible, budget) {
+function chercherUn(entree, photo, visible, budget, entiere) {
   $('progression').hidden = false;
   etape(0);
   var produit, t0 = Date.now(), tA = 0;
@@ -572,7 +572,7 @@ function chercherUn(entree, photo, visible, budget) {
     if (!visible || visible()) $('resultat').innerHTML = carteSource(p, null);
     etape(1);
     // Apps Script coupe a 6 min : on attend jusqu'a 5 min 30, puis on surveille l'historique
-    return appel('trouver', [p, photo], 330000).catch(function (e) {
+    return appel('trouver', [p, photo, entiere || null], 330000).catch(function (e) {
       if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
       return attendreHistorique(produit, t0);
     });
@@ -624,7 +624,7 @@ $('btn-chercher').onclick = function () { lancer(); };
 // les pièces d'une tenue (vêtements, chaussures, sac, accessoires). Tenue de 2 pièces ou plus : on
 // découpe la photo, la personne coche, puis une recherche par pièce, l'une après l'autre.
 // ---------------------------------------------------------------------------
-var PIECES = [], TENUE = null, PIECE_ACTIVE = 0, PHOTO_TENUE = null; // photo entiere (floutee) envoyee avec chaque piece
+var PIECES = [], TENUE = null, PIECE_ACTIVE = 0, PHOTO_TENUE = null, PHOTO_LENS = null; // photo entiere (floutee) envoyee avec chaque piece
 function chargerImage(src) {
   return new Promise(function (ok) { var img = new Image(); img.onload = function () { ok(img); }; img.onerror = function () { ok(null); }; img.src = src; });
 }
@@ -675,7 +675,7 @@ function preparerPhoto(force, photoSeule) {
   $('progression-titre').textContent = photoSeule ? 'Repérage des pièces de la photo…' : 'Préparation de la photo…';
   $('progression-titre').hidden = false;
   etape(-1);
-  var pieces = [];
+  var pieces = [], brute = {data: PHOTO.data, type: PHOTO.type}; // photo avant floutage
   DUREES = {};
   var tR = Date.now();
   appelRetente('detecter', [PHOTO], 60000).then(function (r) {
@@ -700,7 +700,10 @@ function preparerPhoto(force, photoSeule) {
     });
   }).then(function (choix) {
     finRecherche();
-    if (choix && choix.length >= 2) { PIECES = choix; PHOTO_TENUE = {data: PHOTO.data, type: PHOTO.type}; afficherChoix(); return; }
+    if (choix && choix.length >= 2) { PIECES = choix; PHOTO_TENUE = {data: PHOTO.data, type: PHOTO.type};
+      // Lens cherche aussi sur la photo entiere : intacte si le floutage est decoche (comme au tout debut)
+      PHOTO_LENS = PREFS.flou === false ? brute : PHOTO_TENUE;
+      afficherChoix(); return; }
     lancer(force === true ? true : 'unique');
   });
 }
@@ -740,7 +743,7 @@ $('tenue-go').onclick = function () {
     rendrePieces();
     $('progression-titre').textContent = 'Pièce ' + (i + 1) + '/' + TENUE.length + ' : ' + t.nom;
     $('progression-titre').hidden = false;
-    chercherUn({url: '', texte: t.nom, photo: t.photo, contexte: PHOTO_TENUE}, t.photo, function () { return PIECE_ACTIVE === i; }, budget).then(function (rec) {
+    chercherUn({url: '', texte: t.nom, photo: t.photo, contexte: PHOTO_TENUE}, t.photo, function () { return PIECE_ACTIVE === i; }, budget, PHOTO_LENS).then(function (rec) {
       t.rec = rec; t.etat = 'fait';
     }).catch(function (e) {
       t.erreur = e.message; t.etat = 'erreur';
@@ -787,7 +790,7 @@ function reessayerPiece(i) {
   montrerPiece(i);
   $('progression-titre').textContent = 'Pièce : ' + t.nom;
   $('progression-titre').hidden = false;
-  chercherUn({url: '', texte: t.nom, photo: t.photo, contexte: PHOTO_TENUE}, t.photo, function () { return PIECE_ACTIVE === i; }, budgetSaisi()).then(function (rec) {
+  chercherUn({url: '', texte: t.nom, photo: t.photo, contexte: PHOTO_TENUE}, t.photo, function () { return PIECE_ACTIVE === i; }, budgetSaisi(), PHOTO_LENS).then(function (rec) {
     t.rec = rec; t.etat = 'fait';
   }).catch(function (e) {
     t.erreur = e.message; t.etat = 'erreur';
