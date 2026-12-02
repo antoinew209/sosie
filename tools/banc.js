@@ -578,8 +578,9 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
       return gem(JSON.stringify({resultats: lignes.map((l, i) => /golf le fleur/i.test(l)
         ? {i, marque: "Golf le Fleur", garder: false, memeArticle: false, similarite: 9, qualite: 7, qualiteConnue: false, raison: "lookbook", livreLu: "inconnu"}
         : /vogue/i.test(l) ? {i, marque: "", garder: false, memeArticle: false, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non"}
+        : /SSENSE/i.test(l) ? {i, marque: "Bode", garder: true, memeArticle: false, similarite: 7, qualite: 5, qualiteConnue: false, raison: "presse ?", livreLu: "oui", presse: true}
         : /shopbop/i.test(l) ? {i, marque: "Wales Bonner", garder: true, memeArticle: false, similarite: 7, qualite: 5, qualiteConnue: false, raison: "presse ?", livreLu: "oui", presse: true}
-        : /gq/i.test(l) ? {i, marque: "Golf le Fleur", garder: true, memeArticle: true, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non", presse: true}
+        : /gq|BHMA/i.test(l) ? {i, marque: "Golf le Fleur", garder: true, memeArticle: true, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non", presse: true}
         : {i, marque: "Fred Perry", garder: true, memeArticle: true, similarite: 9, qualite: 6, qualiteConnue: false, raison: "cricket", livreLu: "oui"}), conseil: ""}));
     }
     return null;
@@ -589,8 +590,11 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
     if (url.indexOf("engine=google_lens") >= 0 && /exact_matches/.test(url)) return [200, {exact_matches: [
       {title: "Tyler, The Creator en 13 looks", link: "https://www.vogue.fr/tyler", source: "Vogue"},
       {title: "Tyler's favorite cap", link: "https://www.gq.com/tyler", source: "GQ"},
-      {title: "Tyler wears Le Fleur knit", link: "https://www.shopbop.com/lefleur", source: "Shopbop"}]}];
+      {title: "Tyler wears Le Fleur knit", link: "https://www.shopbop.com/lefleur", source: "Shopbop"},
+      {title: "Tyler en tricot Le Fleur", link: "https://www.tovima.gr/2026/12/02/lifestyle/tyler", source: "TO BHMA"},
+      {title: "Le Fleur knit vest", link: "https://www.ssense.com/fr/product/le-fleur/knit/123456", source: "SSENSE"}]}];
     if (url.indexOf("gq.com") >= 0) return [200, "<html><title>Tyler</title><p>article</p></html>"];
+    if (url.indexOf("tovima.gr") >= 0 || url.indexOf("ssense.com") >= 0) return [403, "bloque"];
     if (url.indexOf("shopbop.com") >= 0) return [200, '<meta property="og:type" content="product">'];
     if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
       {title: "Fred Perry Cable Knit", link: "https://www.careofcarl.fr/fp", source: "Care of Carl"}]}];
@@ -613,6 +617,9 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   const gq2 = v.resultats.find(r => /gq\.com/.test(r.url)), sb = v.resultats.find(r => /shopbop/.test(r.url));
   assert.ok(!gq2.garder && gq2.presse, "article lu sans prix ni produit : reste cache");
   assert.ok(sb.garder && !sb.presse, "fiche produit reconnue apres lecture : la boutique revient");
+  const tv = v.resultats.find(r => /tovima/.test(r.url)), ss = v.resultats.find(r => /ssense/.test(r.url));
+  assert.ok(!tv || (!tv.garder && tv.presse), "article illisible : reste cache " + JSON.stringify(tv));
+  assert.ok(ss && ss.garder && !ss.presse, "fiche produit illisible (URL produit) : revient");
 });
 
 test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originaux max", () => {

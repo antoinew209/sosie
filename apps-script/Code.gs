@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 presse verifiee';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 presse illisible';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -840,9 +840,11 @@ function economie_(o, produit) {
 function aVerifierApres_(c) { return (c.garder || c.presse) && !c.prixVerifie && c.origine !== 'shopping' && c.lienVerifie === undefined; }
 // 02/12 (demande du user) : une page jugee « presse » par Gemini reste cachee seulement si sa page, lue, ne montre
 // ni prix ni fiche produit ; page illisible ou boutique reconnue -> elle revient (ne jamais perdre une vraie boutique)
+var URL_PRODUIT = /\/(products?|produits?|p|dp|item|items|artikel|article-detail|shop|boutique|tienda|negozio|catalog)\/|[?&](sku|pid|product_id|variant)=|-p-?\d{4,}|\/p\d{5,}/i;
 function reprendPresse_(c) {
   if (!c.presse || c.lienVerifie === undefined) return;
-  if (c.prix > 0 || c.pageProduit || c.pageBloquee || !c.lienVerifie) {
+  // 02/12 : tovima.gr (article grec) illisible revenait -> page illisible : revient seulement si l'URL est une fiche produit
+  if (c.prix > 0 || c.pageProduit || (!c.lienVerifie && URL_PRODUIT.test(String(c.url || '')))) {
     c.presse = false; c.garder = true;
     if (c.presseOriginal) { c.original = true; c.similarite = 10; }
   }
