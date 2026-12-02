@@ -542,8 +542,17 @@ function finRecherche() {
   $('progression').hidden = true;
   $('progression-titre').hidden = true;
 }
+// Durées des étapes de la dernière recherche, affichées même si elle échoue (pour savoir ce qui traîne)
+var DUREES = {};
+function lignesDurees() {
+  var noms = {reperage: 'repérage photo', lecture: 'lecture', recherche: 'recherche'}, m = [];
+  Object.keys(noms).forEach(function (k) { if (DUREES[k] != null) m.push(noms[k] + ' ' + sec(DUREES[k])); });
+  return m.length ? 'Durées : ' + m.join(' · ') : '';
+}
 function montrerErreur(prefixe, e) {
-  $('erreur').textContent = (prefixe ? prefixe + ' : ' : '') + messageAmi(e && e.message);
+  var d = lignesDurees();
+  $('erreur').innerHTML = esc((prefixe ? prefixe + ' : ' : '') + messageAmi(e && e.message)) +
+    (d ? '<div style="font-size:0.8rem;opacity:.8;margin-top:6px;">' + esc(d) + '</div>' : '');
   $('erreur').hidden = false;
 }
 // Un article : lecture puis recherche + comparaison. Rend la recherche (rec) ou une erreur.
@@ -551,9 +560,12 @@ function chercherUn(entree, photo, visible, budget) {
   $('progression').hidden = false;
   etape(0);
   var produit, t0 = Date.now(), tA = 0;
+  delete DUREES.lecture; delete DUREES.recherche;
+  var mesure = setInterval(function () { if (tA) DUREES.recherche = Date.now() - tA; else DUREES.lecture = Date.now() - t0; }, 500);
   return appelRetente('analyser', [entree], 120000).then(function (p) {
     produit = p;
     tA = Date.now();
+    DUREES.lecture = tA - t0;
     // préférences de la personne : rayon si l'article n'en dit rien, budget
     if (PREFS.rayon && ['femme', 'homme'].indexOf(p.genre) < 0) p.genre = PREFS.rayon;
     if (budget > 0) p.budget = budget;
@@ -566,9 +578,14 @@ function chercherUn(entree, photo, visible, budget) {
     });
   }).then(function (rec) {
     etape(2);
+    clearInterval(mesure);
     rec.tempsApp = {lecture: tA - t0, recherche: Date.now() - tA, lectureDetail: produit.chrono || {}};
     if (budget > 0) { rec.produit.budget = budget; }
     return rec;
+  }, function (e) {
+    clearInterval(mesure);
+    if (tA) DUREES.recherche = Date.now() - tA; else DUREES.lecture = Date.now() - t0;
+    throw e;
   });
 }
 function lancer(force) {
@@ -588,6 +605,7 @@ function lancer(force) {
   }
   var budget = budgetSaisi();
   TENUE = null; $('pieces').hidden = true; $('tenue').hidden = true;
+  if (!PHOTO) DUREES = {};
   debutRecherche();
   REC = null;
   $('resultat').innerHTML = '';
@@ -658,7 +676,10 @@ function preparerPhoto(force, photoSeule) {
   $('progression-titre').hidden = false;
   etape(-1);
   var pieces = [];
+  DUREES = {};
+  var tR = Date.now();
   appelRetente('detecter', [PHOTO], 60000).then(function (r) {
+    DUREES.reperage = Date.now() - tR;
     r = r || {};
     pieces = r.pieces || [];
     // floutage désactivable (photo de campagne trouvée sur internet : Lens retrouve mieux l'original exact)
@@ -669,7 +690,7 @@ function preparerPhoto(force, photoSeule) {
         toast('🙈 Visage flouté');
       }
     });
-  }).catch(function () {}).then(function () {
+  }).catch(function () { if (DUREES.reperage == null) DUREES.reperage = Date.now() - tR; }).then(function () {
     PHOTO.preparee = true;
     if (!photoSeule || force === 'unique' || pieces.length < 2) return null;
     var src = 'data:' + PHOTO.type + ';base64,' + PHOTO.data;

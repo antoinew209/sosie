@@ -580,13 +580,16 @@ test("analyser photo : modele vision d'abord, piece + photo entiere, pas de deta
   const w = monde(routeurBase());
   w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "pull col V torsade", photo: {data: "piece", type: "image/jpeg"}, contexte: {data: "entiere", type: "image/jpeg"}}]});
   const p = w.appels.find(a => a.payload && a.payload.model).payload;
-  assert.strictEqual(p.model, "gemini-3.8-flash");
+  assert.strictEqual(p.model, "gemini-3.5-flash-lite", "modele rapide d'abord (3.8 Flash trop lent le 03/12)");
+  assert.strictEqual(p.generation_config.thinking_level, "low", "un peu plus de reflexion pour les photos");
   const imgs = p.input.filter(x => x.type === "image").map(x => x.data);
   assert.strictEqual(imgs.join(), "piece,entiere");
   assert.ok(/clairement visible/.test(p.system_instruction) && /Deux images/.test(JSON.stringify(p.input)));
   const w2 = monde(routeurBase());
   w2.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean droit brut"}]});
-  assert.strictEqual(w2.appels.find(a => a.payload && a.payload.model).payload.model, "gemini-3.5-flash-lite", "sans photo : le modele rapide");
+  const p2 = w2.appels.find(a => a.payload && a.payload.model).payload;
+  assert.strictEqual(p2.model, "gemini-3.5-flash-lite", "sans photo : le modele rapide");
+  assert.strictEqual(p2.generation_config.thinking_level, "minimal");
 });
 
 test("diagnostic : nombre d'articles et champs du premier", () => {

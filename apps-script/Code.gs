@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-02 vision';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 vision-rapide';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -200,7 +200,9 @@ var SYS_ANALYSE = 'Tu es un acheteur mode expert. On te donne un vetement ou acc
   'que s\'il est clairement visible : un bord de photo qui coupe le vetement ne veut pas dire que la partie manque. ' +
   'Dans le doute, ne precise pas ce detail. Reponds en francais.';
 // Photos : modele plus fiable en vision d'abord (Flash-Lite a decrit « sans manches » un pull a manches, 02/12)
-var GEMINI_VISION = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+// 03/12 : 3.8 Flash en tete rendait l'analyse photo trop longue (> 2 min, saturation) -> modele rapide d'abord,
+// avec une reflexion « low » au lieu de « minimal » ; les modeles lourds seulement en secours.
+var GEMINI_VISION = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'];
 
 function analyser_(e) {
   CHRONO_ = {};
@@ -247,7 +249,7 @@ function analyser_(e) {
   if (url && !lu) {
     // page fermee aux robots : Gemini la lit avec son outil de lecture d'URL (gratuit)
     try {
-      r = appelIA_({modeles: modelesIa, systeme: SYS_ANALYSE, images: images, outils: [{type: 'url_context'}],
+      r = appelIA_({modeles: modelesIa, reflexion: photo ? 'low' : '', systeme: SYS_ANALYSE, images: images, outils: [{type: 'url_context'}],
         texte: consigne.join('\n\n') + '\n\nLis la page du lien puis reponds UNIQUEMENT avec un objet JSON de la forme ' +
           JSON.stringify(Object.assign(exempleSchema_(SCHEMA_PRODUIT), {image: 'URL complete de la photo principale du produit si la page la donne, sinon vide'})) + '.'});
       p = jsonLibre_(r.texte);
@@ -257,7 +259,7 @@ function analyser_(e) {
     if (!p && !texte && !photo && !indices.length) throw new Error('le site refuse la lecture de sa page : ajoute une capture d\'ecran ou une description');
   }
   if (!p) {
-    r = appelIA_({modeles: modelesIa, systeme: SYS_ANALYSE, images: images, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
+    r = appelIA_({modeles: modelesIa, reflexion: photo ? 'low' : '', systeme: SYS_ANALYSE, images: images, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
     p = r.json;
   }
   chrono_('ia', ti);
@@ -326,7 +328,7 @@ function detecter_(photo) {
   if (!photo) throw new Error('ajoute une photo');
   CHRONO_ = {};
   var t = Date.now();
-  var r = appelIA_({modeles: GEMINI_VISION, image: photo, schema: SCHEMA_PIECES, max: 3000,
+  var r = appelIA_({modeles: GEMINI_MODELES, image: photo, schema: SCHEMA_PIECES, max: 3000,
     systeme: 'Tu reperes les pieces de mode portees ou visibles sur une photo.',
     texte: 'Liste chaque piece de mode bien visible : vetements, chaussures, sacs et accessoires (ceinture, lunettes, ' +
       'bijoux, chapeau, echarpe, montre). Une ligne par piece (les deux chaussures = une piece). Ignore les pieces ' +
@@ -1087,7 +1089,7 @@ function requeteGemini_(cle, modele, q) {
   if (q.outils) payload.tools = q.outils;
   if (q.schema) payload.response_format = {type: 'text', mime_type: 'application/json', schema: schemaGemini_(q.schema)};
   var gc = {max_output_tokens: q.max || 4000};
-  if (/^gemini-3/.test(modele)) gc.thinking_level = /lite$/.test(modele) ? 'minimal' : 'low';
+  if (/^gemini-3/.test(modele)) gc.thinking_level = q.reflexion || (/lite$/.test(modele) ? 'minimal' : 'low');
   payload.generation_config = gc;
   var t0 = Date.now(), rep;
   try {
@@ -1118,7 +1120,7 @@ function appelIA_(o) {
     if (tour) Utilities.sleep(2000);
     for (var i = 0; i < o.modeles.length; i++) {
       var m = o.modeles[i];
-      var r = requeteGemini_(cle, m, {entree: entree, systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max});
+      var r = requeteGemini_(cle, m, {entree: entree, systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max, reflexion: o.reflexion});
       var code = r.code;
       trace.push(m.replace('gemini-', '') + ' ' + code);
       console.log("[sosie] gemini " + m + " HTTP " + code + " en " + r.ms + " ms" + (r.msg ? " : " + r.msg : ""));
