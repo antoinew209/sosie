@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 vision3';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 relais brave';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -549,6 +549,9 @@ function chercher_(produit, photo, db, entiere) {
         if (rq2) qb.push({q: rq2});
         if (id && !dejaLa) qb.push({q: paramsMarque_(produit, id, pays).q, marque: true});
       }
+      // 03/12 : sans le genre, Brave renvoyait des pulls femme pour un pull homme
+      var gb = produit.genre === 'femme' || produit.genre === 'homme' ? produit.genre : '';
+      qb.forEach(function (x) { if (gb && x.q && !new RegExp('\\b' + gb + '\\b', 'i').test(norm_(x.q))) x.q += ' ' + gb; });
       qb = qb.filter(function (x) { return x.q; }).slice(0, Math.max(0, brave.reste));
       if (qb.length) {
         var tb = Date.now(), rb = braveLot_(brave.cle, qb.map(function (x) { return x.q; }), pays);
@@ -596,6 +599,9 @@ function chercher_(produit, photo, db, entiere) {
   }
 
   cands = dedoublonne_(cands, produit);
+  var avant = cands.length;
+  cands = cands.filter(function (c) { return !mauvaisGenre_(c, produit) && !pageCategorie_(c); });
+  if (avant - cands.length) DIAG_.push({ecartesAvantClassement: avant - cands.length});
   // seuls les liens proposes par l'IA sont ouverts ici (lien mort = article invente) ; les prix des
   // autres sont verifies apres l'affichage (verifierRecherche_)
   var tv = Date.now(), v = verifierPages_(cands, function (c) { return c.origine === 'ia'; });
@@ -926,6 +932,24 @@ function ordonne_(cands) {
   while (ordre.some(function (k) { return files[k].length; })) ordre.forEach(function (k) { if (files[k].length) out.push(files[k].shift()); });
   return out.concat(assouplis.sort(function (a, b) { return a.assoupli - b.assoupli; }), exacts.slice(EXACTS_MAX));
 }
+// 03/12 : relais Brave (pages web) : articles de l'autre genre et pages de categorie retires avant le classement
+var MOTS_FEMME = /\b(femme|femmes|women|womens|woman|dame|dames|damen|fille|filles|girl|girls)\b/;
+var MOTS_HOMME = /\b(homme|hommes|men|mens|man|herren|garcon|garcons|boy|boys)\b/;
+var MOTS_ENFANT = /\b(enfant|enfants|kid|kids|bebe|junior|fille|filles|garcon|garcons|girl|girls|boy|boys)\b/;
+function mauvaisGenre_(c, produit) {
+  if (c.exact) return false; // meme photo : jamais ecartee sur le genre
+  var t = norm_(c.titre) + ' ' + norm_(String(c.url || '').replace(/[\/\-_.?=&]+/g, ' '));
+  if (produit.genre === 'homme') return MOTS_FEMME.test(t) && !MOTS_HOMME.test(t) || MOTS_ENFANT.test(t);
+  if (produit.genre === 'femme') return MOTS_HOMME.test(t) && !MOTS_FEMME.test(t) || MOTS_ENFANT.test(t);
+  return false;
+}
+var TITRE_LISTE = /\b(page \d+|collections?|nouvelle collection|outlet|braderie|soldes|selection|boutique de mode|tous les|toutes les|pulls|polos|chemises|robes|pantalons|vestes|manteaux|jupes|sweats|cardigans|blousons|t shirts|tee shirts|chemisiers|tops)\b/;
+var URL_LISTE = /\/(collections?|categor(y|ies|ie)|c|rayon|catalogue|shop-by)\/[^\/?]*\/?(\?|$)/i;
+function pageCategorie_(c) {
+  if (c.origine !== 'brave' || c.prix > 0 || c.exact) return false; // Shopping et Lens : fiches produit
+  if (URL_PRODUIT.test(c.url)) return false;
+  return TITRE_LISTE.test(norm_(c.titre)) || URL_LISTE.test(c.url) || /^https?:\/\/[^\/]+\/?$/.test(c.url);
+}
 function dedoublonne_(cands, produit) {
   var vus = {}, out = [], hoteDepart = hote_(produit.url);
   cands.forEach(function (c) {
@@ -991,8 +1015,39 @@ function fetchTous_(urls) {
 // 03/12 : une meme photo reprise par 9 sites donnait 9 tuiles « original » identiques. Les pages a photo exacte
 // et les originaux de meme titre (lettres latines, sans numeros) n'en font qu'un ; 3 originaux au plus.
 var ORIGINAUX_MAX = 3;
-function sansDoublons_(res) {
+// 03/12 : sans photo exacte, trois polos Izac differents (« Derby », « Calix », « Roni ») sortaient « original ».
+// Mots propres au titre (hors description de la reference) : deux modeles distincts -> on ne devine pas.
+function motsModele_(titre, produit) {
+  var commun = norm_([produit.nom, produit.requete, produit.requete2, produit.categorie, produit.couleur, produit.coupe,
+    produit.genre, produit.marque, produit.marqueProbable].join(' ')).split(/[^a-z0-9]+/);
+  var vide = ' pour avec les des une sur dans the and for men women homme femme mixte manches longues courtes coton laine taille ' +
+    'bleu marine noir blanc gris beige rouge vert rose marron col shop boutique store officiel official site new ';
+  return norm_(titre).split(/[^a-z0-9]+/).filter(function (m) {
+    return m.length >= 3 && !/^\d+$/.test(m) && commun.indexOf(m) < 0 && vide.indexOf(' ' + m + ' ') < 0;
+  });
+}
+function unSeulOriginal_(res, produit) {
+  var origs = res.filter(function (o) { return o.original && !o.exact; });
+  if (origs.length < 2) return res;
+  var ancres = res.filter(function (o) { return o.original && o.exact; }).map(function (o) { return motsModele_(o.titre, produit); });
+  var groupes = [];
+  origs.forEach(function (o) {
+    var m = motsModele_(o.titre, produit), g = null;
+    groupes.forEach(function (x) { if (!g && (!m.length || !x.mots.length || m.some(function (w) { return x.mots.indexOf(w) >= 0; }))) g = x; });
+    if (!g) groupes.push(g = {mots: [], membres: []});
+    g.mots = g.mots.concat(m);
+    g.membres.push(o);
+  });
+  if (groupes.length < 2) return res;
+  groupes.forEach(function (g) {
+    var ancre = ancres.some(function (a) { return a.some(function (w) { return g.mots.indexOf(w) >= 0; }); });
+    if (!ancre) g.membres.forEach(function (o) { o.original = false; o.memeMarque = true; o.similarite = Math.min(o.similarite, 9); });
+  });
+  return res;
+}
+function sansDoublons_(res, produit) {
   var vus = {}, nbOrig = 0;
+  if (produit) res = unSeulOriginal_(res, produit);
   return res.filter(function (o) {
     if (!o.exact && !o.original) return true;
     // 02/12 : photo de presse (Angelina Jolie) reprise par 3 sites sans prix, titres differents -> meme tuile ;
@@ -1149,7 +1204,7 @@ function classer_(produit, recolte, db) {
     return o;
   });
 
-  res = sansDoublons_(res);
+  res = sansDoublons_(res, produit);
   var luNote = nonNotes ? 'Le classement IA n\'a pas noté ' + nonNotes + ' article(s) sur ' + res.length + ' : gardés avec une ressemblance inconnue (5/10).' : '';
   DIAG_.push({classementIA: (r.modele || '') + ', ' + (res.length - nonNotes) + '/' + res.length + ' notes'});
   try {

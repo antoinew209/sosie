@@ -635,9 +635,10 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
     : /serpapi\.com\/account/.test(url) ? [200, {total_searches_left: 0}] : base(url, p);
   const w = monde(routeur);
   w.props.BRAVE_API_KEY = "b";
-  const p = Object.assign({}, PRODUIT, {image: "", requete2: "ballerines homme"});
+  const p = Object.assign({}, PRODUIT, {image: "", genre: "homme", requete2: "ballerines homme"});
   const rec = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]}).result;
   const appelsB = w.appels.filter(a => /api\.search\.brave\.com/.test(a.url));
+  assert.ok(appelsB.every(a => /homme/.test(decodeURIComponent(a.url))), "genre ajoute aux requetes Brave");
   assert.strictEqual(appelsB.length, 2, "SerpApi vide : requete + requete2");
   assert.ok(!w.appels.some(a => /serpapi\.com\/search/.test(a.url)), "aucun appel SerpApi payant");
   const b = rec.resultats.find(r => /boutique\.fr/.test(r.url));
@@ -728,6 +729,29 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   const tv = v.resultats.find(r => /tovima/.test(r.url)), ss = v.resultats.find(r => /ssense/.test(r.url));
   assert.ok(!tv || (!tv.garder && tv.presse), "article illisible : reste cache " + JSON.stringify(tv));
   assert.ok(ss && ss.garder && !ss.presse, "fiche produit illisible (URL produit) : revient");
+});
+
+test("relais Brave : autre genre, pages de categorie, un seul original", () => {
+  const w = monde(routeurBase());
+  const prod = {genre: "homme", nom: "polo manches longues", requete: "polo manches longues bleu marine", categorie: "polo", couleur: "bleu marine", marqueProbable: "Izac"};
+  const c = (titre, url, extra) => Object.assign({titre, url, origine: "brave"}, extra || {});
+  assert.ok(w.ctx.mauvaisGenre_(c("Pull torsade blanc femme", "https://laredoute.fr/p/1"), prod));
+  assert.ok(w.ctx.mauvaisGenre_(c("Polo enfant rayures", "https://boboli.fr/x"), prod));
+  assert.ok(!w.ctx.mauvaisGenre_(c("Polo homme marine", "https://izac.fr/x"), prod));
+  assert.ok(!w.ctx.mauvaisGenre_(c("Pull femme", "https://x.fr/a", {exact: true}), prod), "photo exacte gardee");
+  assert.ok(w.ctx.pageCategorie_(c("Polos Bleu Marine Homme - Eden Park", "https://eden-park.com/fr/polos-bleu")));
+  assert.ok(w.ctx.pageCategorie_(c("Polo manches longues Homme | IZAC – Page 2", "https://izac.fr/x")));
+  assert.ok(w.ctx.pageCategorie_(c("Boutique de mode en ligne : Zalando", "https://www.zalando.fr/")));
+  assert.ok(!w.ctx.pageCategorie_(c("Polo uni marine – IZAC", "https://izac.fr/products/polo-uni")));
+  assert.ok(!w.ctx.pageCategorie_(c("Polos marine", "https://x.fr/a", {prix: 30})), "avec prix : gardee");
+  const o = (titre, extra) => Object.assign({titre, marque: "Izac", original: true, similarite: 10}, extra || {});
+  let r = w.ctx.sansDoublons_([o('Polo manches longues marine "Derby"'), o('Polo manches longues marine "Calix" – IZAC'), o('Polo manches longues "Roni"')], prod);
+  assert.strictEqual(r.filter(x => x.original).length, 0, "3 modeles differents : on ne devine pas");
+  assert.ok(r.every(x => x.similarite === 9));
+  r = w.ctx.sansDoublons_([o('Polo Derby marine IZAC', {exact: true}), o('Polo manches longues marine "Derby" boutique B', {prix: 35}), o('Polo "Calix"')], prod);
+  assert.deepStrictEqual(r.filter(x => x.original).map(x => x.titre).join(" / "), 'Polo Derby marine IZAC / Polo manches longues marine "Derby" boutique B');
+  r = w.ctx.sansDoublons_([o('Polo "Derby"'), o('Polo Derby marine')], prod);
+  assert.strictEqual(r.filter(x => x.original).length, 2, "meme modele dans deux boutiques");
 });
 
 test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originaux max", () => {
