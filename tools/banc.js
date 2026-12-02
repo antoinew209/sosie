@@ -570,6 +570,40 @@ test("analyser : photo + nom de piece -> consigne prioritaire sur cet article", 
   assert.ok(/ARTICLE A DECRIRE/.test(t) && /chemise rose a motifs/.test(t) && !/Precisions de l'utilisateur/.test(t), t);
 });
 
+test("marque probable : photo reprise par la presse -> recherche ciblee -> lookbook de la marque = original", () => {
+  const base = routeurBase({gemini: (p, outils, t) => {
+    if (p.response_format && /meme photo :/.test(t)) return gem(JSON.stringify({marque: "Golf le Fleur", modele: "pull col V torsade", confiance: "haute"}));
+    if (p.response_format && /Candidats/.test(t)) {
+      const lignes = t.split("\n").filter(l => /^\d+\. /.test(l));
+      return gem(JSON.stringify({resultats: lignes.map((l, i) => /golf le fleur/i.test(l)
+        ? {i, marque: "Golf le Fleur", garder: false, memeArticle: false, similarite: 9, qualite: 7, qualiteConnue: false, raison: "lookbook", livreLu: "inconnu"}
+        : /vogue|gq/i.test(l) ? {i, marque: "", garder: false, memeArticle: false, similarite: 10, qualite: 0, qualiteConnue: false, raison: "presse", livreLu: "non"}
+        : {i, marque: "Fred Perry", garder: true, memeArticle: true, similarite: 9, qualite: 6, qualiteConnue: false, raison: "cricket", livreLu: "oui"}), conseil: ""}));
+    }
+    return null;
+  }});
+  const prod = Object.assign({}, PRODUIT, {marque: "", url: "", image: "", nom: "pull blanc casse", categorie: "pull"});
+  const special = (url) => {
+    if (url.indexOf("engine=google_lens") >= 0 && /exact_matches/.test(url)) return [200, {exact_matches: [
+      {title: "Tyler, The Creator en 13 looks", link: "https://www.vogue.fr/tyler", source: "Vogue"},
+      {title: "Tyler's favorite cap", link: "https://www.gq.com/tyler", source: "GQ"}]}];
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
+      {title: "Fred Perry Cable Knit", link: "https://www.careofcarl.fr/fp", source: "Care of Carl"}]}];
+    if (url.indexOf("engine=google&") >= 0) return [200, {organic_results: [
+      {title: "A Knit By - le FLEUR*", link: "https://golflefleur.com/blogs/catalog/a-knit-by", source: "Golf le Fleur"}]}];
+    return null;
+  };
+  const w = monde((url, p, o) => special(url) || base(url, p, o));
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [prod, photo, photo]}).result;
+  assert.ok(!rec.error, JSON.stringify(rec).slice(0, 300));
+  assert.strictEqual(rec.produit.marqueProbable, "Golf le Fleur");
+  assert.ok(rec.sources.some(s => /Google « Golf le Fleur pull col V torsade »/.test(s)), rec.sources.join(" ; "));
+  const orig = rec.resultats.filter(r => r.original).map(r => r.url);
+  assert.strictEqual(orig.join(), "https://golflefleur.com/blogs/catalog/a-knit-by", "seul le lookbook est l'original : " + orig);
+  assert.ok(rec.resultats.find(r => /golflefleur/.test(r.url)).garder, "jamais ecarte");
+});
+
 test("classement : le modele original vendu ailleurs est garde et marque, jamais ecarte", () => {
   const w = monde(routeurBase({gemini: (p, outils, t) => p.response_format && /Candidats/.test(t)
     ? gem(JSON.stringify({resultats: [

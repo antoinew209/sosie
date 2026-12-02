@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 original-garanti';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 marque-probable';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -419,6 +419,28 @@ function chercher_(produit, photo, db, entiere) {
         sources.push(lots[i].nom + ' (' + l.length + ')');
         if (lots[i].nom === 'Google Shopping') shoppingOk = true;
       });
+      // 03/12 (option choisie par le user) : la photo est souvent reprise par la presse (« Tyler, The Creator
+      // en Golf le Fleur ») sans que Lens trouve la marque elle-meme -> l'IA deduit la marque probable des
+      // pages a photo exacte, puis une recherche Google ciblee (1 credit) cherche le modele chez la marque.
+      if (!produit.marque && cands.filter(function (c) { return c.exact; }).length >= 2) {
+        try {
+          var tm = Date.now(), id = marqueProbable_(produit, cands.filter(function (c) { return c.exact; }));
+          chrono_('marque', tm);
+          DIAG_.push({marqueProbable: id ? id.marque + ' (' + id.confiance + ')' : 'aucune'});
+          if (id) {
+            produit.marqueProbable = id.marque;
+            var pm = paramsMarque_(produit, id, pays), rm = serpLot_(serp.cle, [pm])[0];
+            servis++;
+            chrono_('rechercheMarque', tm);
+            if (rm.erreur) notes.push('Recherche ' + id.marque + ' : ' + rm.erreur);
+            else {
+              var lm = lireOrganique_(rm.o);
+              cands = cands.concat(lm);
+              sources.push('Google « ' + pm.q + ' » (' + lm.length + ')');
+            }
+          }
+        } catch (errM) { notes.push('Marque non identifiée : ' + errM.message); }
+      }
       // Assouplissement (choix du user 02/12) : criteres stricts d'abord ; s'ils donnent moins de
       // SEUIL_CANDIDATS articles, on elargit palier par palier (1 credit chacun) jusqu'a en avoir assez.
       var paliers = shoppingOk ? paliersShopping_(produit, pays) : [], n = 0;
@@ -542,6 +564,37 @@ function lireLens_(o) {
     return c;
   }).filter(function (c) { return c.url && c.titre; });
 }
+var SCHEMA_MARQUE = {
+  type: 'object',
+  properties: {
+    marque: {type: 'string', description: 'Marque du VETEMENT (pas le magazine, le site ni la personne qui le porte), vide si inconnue'},
+    modele: {type: 'string', description: 'Nom du modele s\'il est connu, sinon type + couleur en 3 a 5 mots'},
+    confiance: {type: 'string', enum: ['haute', 'moyenne', 'faible']}
+  },
+  required: ['marque', 'modele', 'confiance']
+};
+function marqueProbable_(produit, exacts) {
+  var liste = exacts.slice(0, 24).map(function (c) { return '- ' + c.titre + ' (' + hote_(c.url) + ')'; }).join('\n');
+  var r = appelIA_({modeles: GEMINI_MODELES, schema: SCHEMA_MARQUE, max: 1000,
+    systeme: 'Tu es un expert mode. Tu identifies la marque d\'un vetement.',
+    texte: 'Vetement recherche :\n' + descProduit_(produit) + '\n\nPages web qui montrent exactement la meme photo :\n' + liste +
+      '\n\nDe quelle marque est probablement ce vetement ? Sers-toi des titres, de la personne qui le porte (sa ' +
+      'propre marque, un createur dont elle est l\'egerie) et de tes connaissances. Confiance faible si tu devines.'});
+  var j = r.json || {}, m = String(j.marque || '').trim().slice(0, 60);
+  if (!m || j.confiance === 'faible' || /^inconnu/i.test(m)) return null;
+  return {marque: m, modele: String(j.modele || '').trim().slice(0, 80), confiance: j.confiance};
+}
+function paramsMarque_(produit, id, pays) {
+  var q = (id.marque + ' ' + (id.modele || [produit.categorie, produit.couleur].filter(Boolean).join(' '))).replace(/\s+/g, ' ').trim();
+  return {engine: 'google', q: q, gl: pays, hl: 'fr', num: 10, safe: 'active'};
+}
+function lireOrganique_(o) {
+  return (o.organic_results || []).filter(function (x) { return x.link && !HORS_BOUTIQUE.test(hote_(x.link)); }).slice(0, 10).map(function (x) {
+    var c = cand_({titre: x.title, marchand: x.source || hote_(x.link), url: x.link, image: x.thumbnail, origine: 'google'});
+    c.marqueCible = true;
+    return c;
+  }).filter(function (c) { return c.url && c.titre; });
+}
 // Plafond de prix : le budget de l'utilisateur s'il en a donne un (jamais assoupli), sinon le prix de
 // l'article de depart + 5 % (retire au 1er palier d'assouplissement).
 function budget_(produit) { var b = Number(produit.budget); return b > 0 ? Math.round(b) : 0; }
@@ -651,11 +704,11 @@ function cleUrl_(u) {
 // 03/12 : Lens (24) + Lens photo exacte (19) remplissaient les 28 places du classement : Shopping n'etait
 // jamais note et la moitie des pages exactes (ou peut etre l'original) etait coupee. Ordre : pages montrant
 // la meme photo d'abord (12 max), puis Lens et Shopping en alternance, assouplis en dernier.
-var EXACTS_MAX = 24; // toutes : l'original peut etre n'importe laquelle (demande du user 03/12 : il doit TOUJOURS ressortir)
+var EXACTS_MAX = 34; // toutes : l'original peut etre n'importe laquelle (demande du user 03/12 : il doit TOUJOURS ressortir)
 function ordonne_(cands) {
   var exacts = [], files = {lens: [], shopping: [], autre: []}, assouplis = [];
   cands.forEach(function (c) {
-    if (c.exact) exacts.push(c);
+    if (c.exact || c.marqueCible) exacts.push(c);
     else if (c.assoupli) assouplis.push(c);
     else (files[c.origine] || files.autre).push(c);
   });
@@ -815,7 +868,12 @@ function classer_(produit, recolte, db) {
     // 03/12 : sans marque de reference (photo seule), l'IA devinait un « original » au hasard (un Fred Perry
     // pour un pull Golf le Fleur) -> original seulement si la marque de reference est connue et identique,
     // ou si Lens a trouve la meme photo exacte sur la page
-    o.original = memeMarque_(produit.marque, o.marque || c.marchand) ? !!n.memeArticle : !!c.exact && ((n.similarite != null && n.garder !== false) ||
+    var refMarque = produit.marque || produit.marqueProbable || '', siteMarque = hote_(c.url).replace(/^www\./, '').split('.')[0];
+    o.original = memeMarque_(refMarque, o.marque || c.marchand) ? !!n.memeArticle ||
+      // page du site de la marque trouvee par la recherche ciblee, tres ressemblante (lookbook sans prix)
+      (!!c.marqueCible && memeMarque_(refMarque, siteMarque) && n.similarite >= 8) :
+      // marque de reference connue ou deduite : une page a photo exacte d'une autre marque (presse) n'est pas l'original
+      !refMarque && !!c.exact && ((n.similarite != null && n.garder !== false) ||
       memeMarque_(o.marque, hote_(c.url).replace(/^www\./, '').split('.')[0])); // lookbook du site de la marque, meme sans prix
     if (!o.original && n.memeArticle && n.similarite != null) n.similarite = Math.min(n.similarite, 9);
     o.garder = n.garder !== false || o.original;
@@ -1379,6 +1437,7 @@ function photoPropre_(p) {
 function descProduit_(p) {
   return [
     (p.nom || '') + (p.marque ? ' de ' + p.marque : ''),
+    p.marqueProbable && !p.marque ? 'Marque probable (deduite des pages montrant la meme photo) : ' + p.marqueProbable : '',
     'Type : ' + (p.categorie || '?') + (p.genre ? ' (' + p.genre + ')' : ''),
     p.couleur ? 'Couleur : ' + p.couleur : '',
     p.coupe ? 'Coupe : ' + p.coupe : '',
