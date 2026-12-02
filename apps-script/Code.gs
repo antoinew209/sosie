@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 economie quota';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 titres';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -34,6 +34,7 @@ var SERP_PAR_RECHERCHE = 3;            // Lens + 2 Shopping
 var SERP_RESERVE = 0;                  // requetes SerpApi a ne jamais entamer
 var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (paliers Shopping)
 var ASSOUPLIR_MAX = 1;                 // 02/12 : 1 palier au plus (quota SerpApi epuise en un jour avec 3)
+var EXACTS_SANS_PRIX_MAX = 6;          // pages a photo exacte sans prix gardees (presse surtout)
 var CANDIDATS_MAX = 48;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
 var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
@@ -446,7 +447,10 @@ function chercher_(produit, photo, db, entiere) {
       }
       if (produit.requete) lots.push({nom: 'Google Shopping', params: paramsShopping_(produit, pays), lire: lireShopping_});
       // 02/12 (accord du user) : 2e requete Shopping, autres mots-cles -> plus de dupes ressemblants (1 credit)
-      if (produit.requete2) lots.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, produit.requete2), lire: lireShopping_});
+      // 02/12 : avec la photo entiere, elle attend les titres des pages a photo exacte (« Bad Bunny wears ballet
+      // flats » : le vrai nom de l'article, que l'analyse de la photo appelait « chaussures vernies a brides »)
+      var shopping2Differe = !!(produit.requete2 && entiere);
+      if (produit.requete2 && !shopping2Differe) lots.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, produit.requete2), lire: lireShopping_});
       var ts = Date.now(), repsSerp = serpLot_(serp.cle, lots.map(function (l) { return l.params; }));
       chrono_('lensShopping', ts);
       var servis = lots.length, shoppingOk = false;
@@ -460,11 +464,14 @@ function chercher_(produit, photo, db, entiere) {
       // 03/12 (option choisie par le user) : la photo est souvent reprise par la presse (« Tyler, The Creator
       // en Golf le Fleur ») sans que Lens trouve la marque elle-meme -> l'IA deduit la marque probable des
       // pages a photo exacte, puis une recherche Google ciblee (1 credit) cherche le modele chez la marque.
+      var lots2 = [], requeteTitres = '';
       if (!produit.marque && cands.filter(function (c) { return c.exact; }).length >= 2) {
         try {
-          var tm = Date.now(), id = marqueProbable_(produit, cands.filter(function (c) { return c.exact; }));
+          var tm = Date.now(), ident = marqueProbable_(produit, cands.filter(function (c) { return c.exact; }));
+          var id = ident && ident.marque ? ident : null;
+          requeteTitres = ident ? ident.requete : '';
           chrono_('marque', tm);
-          DIAG_.push({marqueProbable: id ? id.marque + ' (' + id.confiance + ')' : 'aucune'});
+          DIAG_.push({marqueProbable: id ? id.marque + ' (' + id.confiance + ')' : 'aucune', requeteTitres: requeteTitres});
           // 02/12 (economie de quota) : la marque a deja une fiche boutique parmi les candidats (son site ou un
           // revendeur avec prix) -> l'original est sans doute la, pas de recherche ciblee (1 credit)
           var dejaLa = id && cands.some(function (c) {
@@ -473,18 +480,33 @@ function chercher_(produit, photo, db, entiere) {
           if (dejaLa) { produit.marqueProbable = id.marque; DIAG_.push({rechercheMarque: 'inutile, deja dans les candidats'}); }
           if (id && !dejaLa) {
             produit.marqueProbable = id.marque;
-            var pm = paramsMarque_(produit, id, pays), rm = serpLot_(serp.cle, [pm])[0];
-            servis++;
-            chrono_('rechercheMarque', tm);
-            if (rm.erreur) notes.push('Recherche ' + id.marque + ' : ' + rm.erreur);
-            else {
-              var lm = lireOrganique_(rm.o);
-              cands = cands.concat(lm);
-              sources.push('Google « ' + pm.q + ' » (' + lm.length + ')');
-            }
+            var pm = paramsMarque_(produit, id, pays);
+            lots2.push({nom: 'Google « ' + pm.q + ' »', params: pm, lire: lireOrganique_, marque: id.marque});
           }
         } catch (errM) { notes.push('Marque non identifiée : ' + errM.message); }
       }
+      if (shopping2Differe) {
+        var rq2 = requeteTitres && norm_(requeteTitres) !== norm_(produit.requete) ? requeteTitres : produit.requete2;
+        lots2.push({nom: 'Google Shopping 2', params: paramsShopping_(produit, pays, rq2), lire: lireShopping_});
+      }
+      // recherche de la marque et 2e Shopping partent ensemble
+      if (lots2.length) {
+        var t2 = Date.now(), reps2 = serpLot_(serp.cle, lots2.map(function (l) { return l.params; }));
+        chrono_('rechercheMarque', t2);
+        servis += lots2.length;
+        reps2.forEach(function (r, i) {
+          var lo = lots2[i];
+          if (r.erreur) { notes.push((lo.marque ? 'Recherche ' + lo.marque : lo.nom) + ' : ' + r.erreur); return; }
+          var l = lo.lire(r.o);
+          cands = cands.concat(l);
+          sources.push(lo.nom + (/Shopping/.test(lo.nom) ? ' « ' + lo.params.q + ' »' : '') + ' (' + l.length + ')');
+          if (/Shopping/.test(lo.nom)) shoppingOk = true;
+        });
+      }
+      // 02/12 : une photo de star reprise par 18 magazines remplissait le classement de pages de presse ; elles ont
+      // servi a trouver la marque et le nom de l'article -> 6 pages a photo exacte sans prix au plus
+      var nbExSansPrix = 0;
+      cands = cands.filter(function (c) { return !(c.exact && !(c.prix > 0)) || ++nbExSansPrix <= EXACTS_SANS_PRIX_MAX; });
       // Assouplissement (choix du user 02/12) : criteres stricts d'abord ; s'ils donnent moins de
       // SEUIL_CANDIDATS articles, on elargit palier par palier (1 credit chacun) jusqu'a en avoir assez.
       var paliers = shoppingOk ? paliersShopping_(produit, pays) : [], n = 0;
@@ -613,9 +635,10 @@ var SCHEMA_MARQUE = {
   properties: {
     marque: {type: 'string', description: 'Marque du VETEMENT (pas le magazine, le site ni la personne qui le porte), vide si inconnue'},
     modele: {type: 'string', description: 'Nom du modele s\'il est connu, sinon type + couleur en 3 a 5 mots'},
-    confiance: {type: 'string', enum: ['haute', 'moyenne', 'faible']}
+    confiance: {type: 'string', enum: ['haute', 'moyenne', 'faible']},
+    requete: {type: 'string', description: 'Requete Google Shopping en francais, 3 a 6 mots, SANS marque ni nom de personne : le nom courant de l\'article tel que les titres le designent (« ballet flats » -> « ballerines homme cuir verni noir ») + genre + couleur'}
   },
-  required: ['marque', 'modele', 'confiance']
+  required: ['marque', 'modele', 'confiance', 'requete']
 };
 function marqueProbable_(produit, exacts) {
   var liste = exacts.slice(0, 24).map(function (c) { return '- ' + c.titre + ' (' + hote_(c.url) + ')'; }).join('\n');
@@ -625,8 +648,10 @@ function marqueProbable_(produit, exacts) {
       '\n\nDe quelle marque est probablement ce vetement ? Sers-toi des titres, de la personne qui le porte (sa ' +
       'propre marque, un createur dont elle est l\'egerie) et de tes connaissances. Confiance faible si tu devines.'});
   var j = r.json || {}, m = String(j.marque || '').trim().slice(0, 60);
-  if (!m || j.confiance === 'faible' || /^inconnu/i.test(m)) return null;
-  return {marque: m, modele: String(j.modele || '').trim().slice(0, 80), confiance: j.confiance};
+  var rq = String(j.requete || '').trim().slice(0, 80);
+  if (m) rq = rq.replace(new RegExp(echappeRe_(m), 'ig'), '').replace(/\s+/g, ' ').trim();
+  if (!m || j.confiance === 'faible' || /^inconnu/i.test(m)) return rq ? {marque: '', requete: rq} : null;
+  return {marque: m, modele: String(j.modele || '').trim().slice(0, 80), confiance: j.confiance, requete: rq};
 }
 function paramsMarque_(produit, id, pays) {
   var q = (id.marque + ' ' + (id.modele || [produit.categorie, produit.couleur].filter(Boolean).join(' '))).replace(/\s+/g, ' ').trim();

@@ -582,6 +582,23 @@ test("analyser : photo + nom de piece -> consigne prioritaire sur cet article", 
   assert.ok(/ARTICLE A DECRIRE/.test(t) && /chemise rose a motifs/.test(t) && !/Precisions de l'utilisateur/.test(t), t);
 });
 
+test("titres de presse -> 2e requete Shopping avec le vrai nom de l'article ; 6 pages presse au plus", () => {
+  const base = routeurBase({gemini: (p, outils, t) => {
+    if (p.response_format && /meme photo :/.test(t)) return gem(JSON.stringify({marque: "Dries Van Noten", modele: "ballerines", confiance: "moyenne", requete: "ballerines Dries Van Noten homme cuir verni noir"}));
+    return null;
+  }});
+  const presse = Array.from({length: 10}, (_, i) => ({title: "Bad Bunny wears ballet flats " + i, link: "https://mag" + i + ".com/a", source: "Mag " + i}));
+  const w = monde((url, p, o) => url.indexOf("engine=google_lens") >= 0 && /exact_matches/.test(url) ? [200, {exact_matches: presse}] : base(url, p, o));
+  const prod = Object.assign({}, PRODUIT, {marque: "", url: "", image: "", nom: "chaussures vernies", categorie: "chaussures", genre: "homme",
+    requete: "chaussures vernies brides croisees", requete2: "chaussures plates vernies noires"});
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [prod, photo, photo]}).result;
+  const qs = w.appels.filter(a => /google_shopping/.test(a.url)).map(a => decodeURIComponent(a.url.match(/[?&]q=([^&]*)/)[1]).replace(/\+/g, " "));
+  assert.ok(qs.some(q => /^ballerines homme cuir verni noir/.test(q)), "2e Shopping = nom tire des titres, sans la marque : " + qs.join(" / "));
+  assert.ok(!qs.some(q => /chaussures plates vernies/.test(q)), "requete2 de la photo remplacee");
+  assert.ok(rec.resultats.filter(r => r.exact && !(r.prix > 0)).length <= 6, "pages presse limitees");
+});
+
 test("marque probable : photo reprise par la presse -> recherche ciblee -> lookbook de la marque = original", () => {
   const base = routeurBase({gemini: (p, outils, t) => {
     if (p.response_format && /meme photo :/.test(t)) return gem(JSON.stringify({marque: "Golf le Fleur", modele: "pull col V torsade", confiance: "haute"}));
