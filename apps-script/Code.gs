@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 marque-probable';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 sans-doublons';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -777,6 +777,22 @@ function fetchTous_(urls) {
   }
 }
 
+// 03/12 : une meme photo reprise par 9 sites donnait 9 tuiles « original » identiques. Les pages a photo exacte
+// et les originaux de meme titre (lettres latines, sans numeros) n'en font qu'un ; 3 originaux au plus.
+var ORIGINAUX_MAX = 3;
+function sansDoublons_(res) {
+  var vus = {}, nbOrig = 0;
+  return res.filter(function (o) {
+    if (!o.exact && !o.original) return true;
+    var k = normMarque_(o.marque) + '|' + normMarque_(String(o.titre || '').replace(/[0-9]/g, '').replace(/^hot\W*/i, '')).slice(0, 25);
+    if (vus[k]) return false;
+    vus[k] = true;
+    return true;
+  }).map(function (o) {
+    if (o.original && ++nbOrig > ORIGINAUX_MAX) { o.original = false; o.similarite = 9; }
+    return o;
+  });
+}
 function normMarque_(m) { return String(m || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
 function memeMarque_(ref, cand) {
   var a = normMarque_(ref), b = normMarque_(cand);
@@ -822,9 +838,10 @@ var SCHEMA_CLASSEMENT = {
         qualite: {type: 'integer', description: '0 a 10 : qualite probable (matiere, fabrication, reputation de la marque)'},
         qualiteConnue: {type: 'boolean', description: 'true si la composition est connue, false si la note repose sur la marque seule'},
         raison: {type: 'string', description: 'Une phrase de 15 mots au plus : ce qui ressemble, ce qui differe, la qualite'},
-        livreLu: {type: 'string', enum: ['oui', 'non', 'inconnu'], description: 'Le site marchand livre-t-il au Grand-Duche de Luxembourg ? oui seulement si tu en es sur, inconnu dans le doute'}
+        livreLu: {type: 'string', enum: ['oui', 'non', 'inconnu'], description: 'Le site marchand livre-t-il au Grand-Duche de Luxembourg ? oui seulement si tu en es sur, inconnu dans le doute'},
+        suspect: {type: 'boolean', description: 'true si la boutique semble frauduleuse : site sans rapport avec la mode (immobilier, informatique...), titre spam (« HOT ! », melange de langues, numero de reference, nom de celebrite), prix de marque irrealiste'}
       },
-      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu']
+      required: ['i', 'marque', 'garder', 'memeArticle', 'similarite', 'qualite', 'qualiteConnue', 'raison', 'livreLu', 'suspect']
     }},
     conseil: {type: 'string', description: 'Deux phrases : a quoi juger la qualite de ce type d\'article'}
   },
@@ -832,7 +849,8 @@ var SCHEMA_CLASSEMENT = {
 };
 var SYS_CLASSEMENT = 'Tu es un acheteur mode exigeant. Tu compares des articles candidats a un article de reference. ' +
   'Sois severe sur la ressemblance (meme type, coupe, couleur, details) et honnete sur la qualite : une composition ' +
-  'connue compte plus que la reputation d\'une marque. Reponds en francais.';
+  'connue compte plus que la reputation d\'une marque. Mefie-toi des boutiques frauduleuses (site sans rapport avec ' +
+  'la mode, titre spam avec un nom de celebrite) : marque-les suspect. Reponds en francais.';
 
 function classer_(produit, recolte, db) {
   db = db || loadDb();
@@ -876,7 +894,9 @@ function classer_(produit, recolte, db) {
       !refMarque && !!c.exact && ((n.similarite != null && n.garder !== false) ||
       memeMarque_(o.marque, hote_(c.url).replace(/^www\./, '').split('.')[0])); // lookbook du site de la marque, meme sans prix
     if (!o.original && n.memeArticle && n.similarite != null) n.similarite = Math.min(n.similarite, 9);
-    o.garder = n.garder !== false || o.original;
+    // 03/12 : faux sites qui reprennent la photo (« DRIES VAN NOTEN ニット Tyler, The Creator » sur immobiliaresabina.it)
+    if (n.suspect) { o.original = false; o.suspect = true; }
+    o.garder = !n.suspect && (n.garder !== false || o.original);
     o.similarite = o.original ? 10 : n.similarite == null ? 5 : borne_(n.similarite, 0, 10);
     o.qualite = n.qualite == null ? 5 : borne_(n.qualite, 0, 10);
     o.qualiteConnue = !!n.qualiteConnue;
@@ -885,6 +905,7 @@ function classer_(produit, recolte, db) {
     return o;
   });
 
+  res = sansDoublons_(res);
   var luNote = nonNotes ? 'Le classement IA n\'a pas noté ' + nonNotes + ' article(s) sur ' + res.length + ' : gardés avec une ressemblance inconnue (5/10).' : '';
   DIAG_.push({classementIA: (r.modele || '') + ', ' + (res.length - nonNotes) + '/' + res.length + ' notes'});
   try {

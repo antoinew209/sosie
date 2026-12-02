@@ -604,6 +604,17 @@ test("marque probable : photo reprise par la presse -> recherche ciblee -> lookb
   assert.ok(rec.resultats.find(r => /golflefleur/.test(r.url)).garder, "jamais ecarte");
 });
 
+test("doublons : meme photo reprise par plusieurs sites -> une tuile, 3 originaux max", () => {
+  const w = monde(routeurBase());
+  const o = (titre, marque, extra) => Object.assign({titre, marque, exact: true, original: true}, extra || {});
+  const r = w.ctx.sansDoublons_([o("DRIES VAN NOTEN ニット Tyler, The Creator R8242809", "Dries Van Noten"),
+    o("HOT ! DRIES VAN NOTEN ニット Tyler, The Creator O79948594", "Dries Van Noten"),
+    o("A Knit By", "Golf le Fleur"), o("Le Fleur cardigan", "Golf le Fleur"), o("Le Fleur knit vest", "Golf le Fleur"),
+    {titre: "Pull Superdry Homme", marque: "Superdry"}, {titre: "Pull Superdry Homme", marque: "Superdry"}]);
+  assert.strictEqual(r.length, 6, r.map(x => x.titre).join(" / "));
+  assert.strictEqual(r.filter(x => x.original).length, 3);
+});
+
 test("classement : le modele original vendu ailleurs est garde et marque, jamais ecarte", () => {
   const w = monde(routeurBase({gemini: (p, outils, t) => p.response_format && /Candidats/.test(t)
     ? gem(JSON.stringify({resultats: [
