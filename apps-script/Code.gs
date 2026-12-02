@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 lens-entiere';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 nom-sans-details';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -332,7 +332,7 @@ var SCHEMA_PIECES = {
   properties: {pieces: {type: 'array', items: {
     type: 'object',
     properties: {
-      nom: {type: 'string', description: 'Nom court en francais avec la couleur, ex. « veste en jean bleu clair », « sac cabas en cuir camel »'},
+      nom: {type: 'string', description: 'Nom court en francais : type + couleur + matiere, ex. « veste en jean bleu clair », « sac cabas en cuir camel ». Jamais de detail de manches, de longueur ou de col'},
       categorie: {type: 'string', description: 'Type : veste, manteau, pull, chemise, t-shirt, robe, jupe, pantalon, jean, short, chaussures, baskets, bottes, sac, ceinture, lunettes, bijou, chapeau, echarpe...'},
       box_2d: {type: 'array', items: {type: 'integer'}, description: 'Cadre de la piece : [ymin, xmin, ymax, xmax] de 0 a 1000'}
     },
@@ -355,7 +355,8 @@ function detecter_(photo) {
     texte: 'Liste chaque piece de mode bien visible : vetements, chaussures, sacs et accessoires (ceinture, lunettes, ' +
       'bijoux, chapeau, echarpe, montre). Une ligne par piece (les deux chaussures = une piece). Ignore les pieces ' +
       'coupees ou trop petites pour etre reconnues. Pour chacune, donne son cadre box_2d [ymin, xmin, ymax, xmax] ' +
-      'normalise de 0 a 1000. Au plus ' + PIECES_MAX + ' pieces, les plus visibles d\'abord. Donne aussi, dans visages, le cadre ' +
+      'normalise de 0 a 1000. Le nom dit seulement le type, la couleur et la matiere : pas de « sans manches », ' +
+      '« manches courtes », « court », « col V »... (03/12 : un pull a manches nomme « pull sans manches »). Au plus ' + PIECES_MAX + ' pieces, les plus visibles d\'abord. Donne aussi, dans visages, le cadre ' +
       'box_2d de chaque visage humain visible (meme partiel), pour qu\'il soit floute ; liste vide s\'il n\'y en a pas.'});
   chrono_('detection', t);
   var pieces = ((r.json || {}).pieces || []).map(function (p) {
@@ -363,7 +364,10 @@ function detecter_(photo) {
     if (b.length !== 4) return null;
     var y0 = Math.min(b[0], b[2]), y1 = Math.max(b[0], b[2]), x0 = Math.min(b[1], b[3]), x1 = Math.max(b[1], b[3]);
     if ((y1 - y0) * (x1 - x0) < 1500) return null; // moins de 0,15 % de l'image : illisible
-    return {nom: String(p.nom || p.categorie || 'piece').slice(0, 80), categorie: String(p.categorie || '').slice(0, 40),
+    // filet : le nom devient la consigne prioritaire de l'analyse, un detail invente s'y propage
+    var nom = String(p.nom || p.categorie || 'piece').replace(/\s*(sans manches?|a manches? (courtes?|longues?)|manches? (courtes?|longues?)|[aà] col (en )?[vV]|col (en )?[vV])\b/gi, '')
+      .replace(/\s+/g, ' ').trim() || String(p.categorie || 'piece');
+    return {nom: nom.slice(0, 80), categorie: String(p.categorie || '').slice(0, 40),
       box: [y0, x0, y1, x1]};
   }).filter(Boolean).slice(0, PIECES_MAX);
   var cadre = function (v) {
