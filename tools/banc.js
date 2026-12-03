@@ -30,6 +30,7 @@ function monde(routeur) {
     if (r === "DNS") throw new Error("Address unavailable: " + url);
     return rep(r[0], r[1]);
   };
+  const cache = {};
   const ctx = {
     console: {log: () => {}}, JSON, Math, Date, String, Number, Array, Object, RegExp, Error, isNaN, encodeURIComponent, parseInt,
     PropertiesService: {getScriptProperties: () => ({
@@ -46,7 +47,8 @@ function monde(routeur) {
     ContentService: {createTextOutput: t => ({setMimeType: () => t}), MimeType: {JSON: "json"}},
     ScriptApp: {getProjectTriggers: () => [], deleteTrigger: () => {},
       newTrigger: () => { const b = {timeBased: () => b, onMonthDay: () => b, atHour: () => b, inTimezone: () => b, create: () => b}; return b; }},
-    Logger: {log: () => {}}
+    Logger: {log: () => {}},
+    CacheService: {getScriptCache: () => ({get: k => cache[k] == null ? null : cache[k], put: (k, v) => { cache[k] = v; }})}
   };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
@@ -1071,6 +1073,18 @@ test("hors d'Europe ecarte (sauf photo exacte), autres devises converties en eur
   const c = ctx.cand_({titre: "Polo", url: "https://x.co.uk/p/1", prix: 100, devise: "GBP", origine: "lens"});
   assert.strictEqual(c.prix + " " + c.devise + " " + c.prixVerifie, "117 EUR false");
   assert.strictEqual(ctx.cand_({titre: "Polo", url: "https://x.fr/p/1", prix: 50, devise: "XYZ", origine: "lens"}).prix, 0);
+});
+
+test("arriere-plan : lecture + recherche en un envoi, etat de la tache relu par jeton", () => {
+  const w = monde(routeurBase());
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const entree = {url: "", texte: "jean droit brut", photo: photo};
+  const rec = w.ctx.handle({key: "k", fn: "analyserTrouver", args: [entree, null, null, {jeton: "j1", photoDeEntree: true, rayon: "femme", budget: 70}]}).result;
+  assert.ok(rec && rec.id, JSON.stringify(rec).slice(0, 200));
+  assert.strictEqual(rec.produit.budget, 70);
+  const j = w.ctx.handle({key: "k", fn: "job", args: ["j1"]}).result;
+  assert.strictEqual(j.id, rec.id);
+  assert.strictEqual(w.ctx.handle({key: "k", fn: "job", args: ["inconnu"]}).result, null);
 });
 
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {

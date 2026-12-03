@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 classement en morceaux';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 recherche en arriere-plan';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -132,6 +132,36 @@ var FUNCTIONS = {
     var t = Date.now(), db = loadDb();
     chrono_('drive', t);
     return classer_(produit, chercher_(produit, photo || null, db, entiere || null), db);
+  },
+  // 03/12 (demande du user : chercher meme app en arriere-plan) : lecture + recherche en UN envoi. iPhone met
+  // l'app en pause en arriere-plan, mais une fois l'envoi parti le serveur va au bout. Etat de la tache dans le
+  // cache (jeton de l'app) : l'app le relit a son retour (« job »).
+  analyserTrouver: function (entree, photo, entiere, o) {
+    o = o || {};
+    entree = entree || {};
+    var jeton = String(o.jeton || '').slice(0, 40), cache = CacheService.getScriptCache();
+    var note = function (v) { if (jeton) { try { cache.put('job_' + jeton, JSON.stringify(v), 3600); } catch (e) {} } };
+    note({etat: 'en cours'});
+    // la photo n'est envoyee qu'une fois (deja dans l'entree)
+    if (!photo && o.photoDeEntree) photo = entree.photo || null;
+    if (!entiere && o.entiereDeContexte) entiere = entree.contexte || null;
+    try {
+      var t = Date.now(), p = analyser_(entree);
+      var lecture = Date.now() - t;
+      if (o.rayon && ['femme', 'homme'].indexOf(p.genre) < 0) p.genre = o.rayon;
+      if (Number(o.budget) > 0) p.budget = Number(o.budget);
+      var rec = FUNCTIONS.trouver(p, photo, entiere);
+      rec.lectureMs = lecture;
+      note(rec.id ? {id: rec.id} : {rec: rec});
+      return rec;
+    } catch (e) {
+      note({erreur: String(e.message || e)});
+      throw e;
+    }
+  },
+  job: function (jeton) {
+    var v = CacheService.getScriptCache().get('job_' + String(jeton || '').slice(0, 40));
+    return v ? JSON.parse(v) : null;
   },
   // verification des prix sur les pages marchandes, lancee par l'app APRES l'affichage des resultats
   verifier: function (id) { return verifierRecherche_(id); },

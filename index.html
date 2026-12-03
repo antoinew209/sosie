@@ -561,37 +561,57 @@ function montrerErreur(prefixe, e) {
     (d ? '<div style="font-size:0.8rem;opacity:.8;margin-top:6px;">' + esc(d) + '</div>' : '');
   $('erreur').hidden = false;
 }
-// Un article : lecture puis recherche + comparaison. Rend la recherche (rec) ou une erreur.
+// Un article : lecture puis recherche + comparaison, en UN envoi (03/12 : le serveur va au bout même si
+// l'iPhone met l'app en pause en arrière-plan ; à son retour, l'app relit l'état de la tâche par son jeton).
 function chercherUn(entree, photo, visible, budget, entiere) {
   $('progression').hidden = false;
   etape(0);
-  var produit, t0 = Date.now(), tA = 0;
+  var t0 = Date.now();
   delete DUREES.lecture; delete DUREES.recherche;
-  var mesure = setInterval(function () { if (tA) DUREES.recherche = Date.now() - tA; else DUREES.lecture = Date.now() - t0; }, 500);
-  return appelRetente('analyser', [entree], 120000).then(function (p) {
-    produit = p;
-    tA = Date.now();
-    DUREES.lecture = tA - t0;
-    // préférences de la personne : rayon si l'article n'en dit rien, budget
-    if (PREFS.rayon && ['femme', 'homme'].indexOf(p.genre) < 0) p.genre = PREFS.rayon;
-    if (budget > 0) p.budget = budget;
-    if (!visible || visible()) $('resultat').innerHTML = carteSource(p, null);
-    etape(1);
-    // Apps Script coupe a 6 min : on attend jusqu'a 5 min 30, puis on surveille l'historique
-    return appel('trouver', [p, photo, entiere || null], 330000).catch(function (e) {
-      if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
-      return attendreHistorique(produit, t0);
-    });
+  var mesure = setInterval(function () { DUREES.recherche = Date.now() - t0; }, 500);
+  var etape1 = setTimeout(function () { etape(1); }, 4000);
+  var jeton = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0,
+    photoDeEntree: !!photo && photo === entree.photo, entiereDeContexte: !!entiere && entiere === entree.contexte};
+  var args = [entree, o.photoDeEntree ? null : photo, o.entiereDeContexte ? null : (entiere || null), o];
+  return appel('analyserTrouver', args, 330000).catch(function (e) {
+    if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
+    return attendreJeton(jeton, function () { return appel('analyserTrouver', args, 330000); });
   }).then(function (rec) {
     etape(2);
-    clearInterval(mesure);
-    rec.tempsApp = {lecture: tA - t0, recherche: Date.now() - tA, lectureDetail: produit.chrono || {}};
+    clearInterval(mesure); clearTimeout(etape1);
+    if (!visible || visible()) $('resultat').innerHTML = '';
+    rec.tempsApp = {lecture: rec.lectureMs || 0, recherche: Date.now() - t0 - (rec.lectureMs || 0)};
     if (budget > 0) { rec.produit.budget = budget; }
     return rec;
   }, function (e) {
-    clearInterval(mesure);
-    if (tA) DUREES.recherche = Date.now() - tA; else DUREES.lecture = Date.now() - t0;
+    clearInterval(mesure); clearTimeout(etape1);
+    DUREES.recherche = Date.now() - t0;
     throw e;
+  });
+}
+// Connexion coupée (app en arrière-plan, réseau) : on relit l'état de la tâche sur le serveur. Jamais arrivée
+// au serveur -> relancée une fois ; en cours -> on attend ; finie -> son résultat.
+function attendreJeton(jeton, relancer) {
+  var fin = Date.now() + 300000, relancee = false, debut = Date.now();
+  $('erreur').textContent = 'Connexion coupée : la recherche continue sur le serveur, je récupère le résultat…';
+  $('erreur').hidden = false;
+  return new Promise(function (ok, non) {
+    (function tour() {
+      appel('job', [jeton], 30000).then(function (j) {
+        if (j && j.id) return appel('recherche', [j.id]).then(function (rec) { $('erreur').hidden = true; ok(rec); });
+        if (j && j.rec) { $('erreur').hidden = true; return ok(j.rec); }
+        if (j && j.erreur) { $('erreur').hidden = true; return non(new Error(j.erreur)); }
+        if (!j && !relancee && Date.now() - debut > 20000) { // l'envoi n'est jamais arrivé
+          relancee = true;
+          return relancer().then(function (rec) { $('erreur').hidden = true; ok(rec); }, function () { setTimeout(tour, 8000); });
+        }
+        if (Date.now() > fin) return non(new Error('le serveur n\'a pas fini. Ouvre l\'onglet Historique dans quelques minutes.'));
+        setTimeout(tour, 8000);
+      }).catch(function (err) {
+        if (Date.now() > fin) non(err); else setTimeout(tour, 8000);
+      });
+    })();
   });
 }
 function lancer(force) {
@@ -818,26 +838,6 @@ function reessayerPiece(i) {
 
 // La connexion a lâché mais le serveur a peut-être fini : la recherche finit dans l'historique.
 // On le relit toutes les 15 s pendant 3 min.
-function attendreHistorique(produit, depuis) {
-  var fin = Date.now() + 180000;
-  $('erreur').textContent = 'Ça prend plus de temps que prévu : je surveille l\'historique…';
-  $('erreur').hidden = false;
-  return new Promise(function (ok, non) {
-    (function tour() {
-      appel('data', [], 30000).then(function (e) {
-        majEtat(e);
-        var h = (e.historique || []).filter(function (x) {
-          return x.nom === produit.nom && new Date(x.date).getTime() >= depuis - 120000;
-        })[0];
-        if (h) return appel('recherche', [h.id]).then(function (rec) { $('erreur').hidden = true; ok(rec); });
-        if (Date.now() > fin) return non(new Error('le serveur n\'a pas fini. Ouvre l\'onglet Historique dans quelques minutes.'));
-        setTimeout(tour, 15000);
-      }).catch(function (err) {
-        if (Date.now() > fin) non(err); else setTimeout(tour, 15000);
-      });
-    })();
-  });
-}
 
 // Prix des articles sans prix sûr : lus sur les sites APRÈS l'affichage, puis la liste se met à jour.
 var VERIF_EN_COURS = '';
