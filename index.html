@@ -698,8 +698,16 @@ function preparerPhoto(force, photoSeule) {
     });
   }).catch(function () { if (DUREES.reperage == null) DUREES.reperage = Date.now() - tR; }).then(function () {
     PHOTO.preparee = true;
-    if (!photoSeule || force === 'unique' || pieces.length < 2) return null;
     var src = 'data:' + PHOTO.type + ';base64,' + PHOTO.data;
+    // 03/12 : une seule pièce repérée -> la photo est recadrée sur elle (Lens cherchait aussi le décor, le sac...)
+    var b = pieces.length === 1 && pieces[0].box;
+    if (photoSeule && b && (b[2] - b[0]) * (b[3] - b[1]) < 0.7 * 1000 * 1000) {
+      return decouper(src, b).then(function (c) {
+        if (c) { PHOTO = {data: c.data, type: c.type, preparee: true}; $('photo-apercu').src = c.apercu; toast('✂️ Photo recadrée sur le vêtement'); }
+        return null;
+      });
+    }
+    if (!photoSeule || force === 'unique' || pieces.length < 2) return null;
     return Promise.all(pieces.map(function (x) { return decouper(src, x.box); })).then(function (crops) {
       return pieces.map(function (x, i) { return {nom: x.nom, categorie: x.categorie, photo: crops[i]}; })
         .filter(function (x) { return x.photo; });
@@ -929,7 +937,8 @@ function carteSource(p, conseil) {
 // Rapport qualité/prix : note (60 % qualité, 40 % ressemblance) rapportée au prix relatif.
 function rapport(r, prixRef) {
   if (!(r.prix > 0)) return -1;
-  var note = 0.6 * r.qualite + 0.4 * r.similarite;
+  // 03/12 : la ressemblance (jugée sur photo) compte plus que la qualité
+  var note = 0.65 * r.similarite + 0.35 * r.qualite;
   return note / Math.sqrt(r.prix / (prixRef > 0 ? prixRef : r.prix));
 }
 var FILTRES = [
