@@ -1019,6 +1019,12 @@ function avisTxt(a) {
 }
 var SECONDE_MAIN = /vinted|vestiaire|ebay|leboncoin|depop|videdressing|vide-dressing|micolet|percentil|backmarket|label-emmaus|patatam|kiabi-seconde|seconde/i;
 function estOccasion(r) { return !!(r.occasion || r.note === 'occasion' || SECONDE_MAIN.test(hote(r.url) + ' ' + (r.marchand || ''))); }
+// 03/12 : certains sites (Adidas) bloquent l'arrivée directe depuis l'app : même article cherché sur Google,
+// limité au site (référence de l'URL si elle en a une, sinon le titre)
+function lienGoogle(r) {
+  var h = hote(r.url), ref = (String(r.url).match(/\/([A-Z0-9]{5,12})(?:\.html|[/?#]|$)/) || [])[1];
+  return 'https://www.google.com/search?q=' + encodeURIComponent('site:' + h + ' ' + (ref || r.titre || ''));
+}
 function lienLibelle(r) {
   var h = hote(r.url);
   return /(^|\.)google\./.test(h) ? 'Voir les boutiques' : 'Voir sur ' + (r.marchand || h);
@@ -1273,7 +1279,9 @@ function ouvrirFiche(r) {
       (r.pour ? '<p class="muted small" style="margin:8px 0 0;">Dupe de : ' + esc(r.pour) + '</p>' : '') +
       '<div class="actions">' +
         (url ? '<a class="primary" style="display:block;text-align:center;text-decoration:none;padding:14px;border-radius:12px;background:var(--accent);color:var(--accent-txt);font-weight:700;" href="' +
-          esc(url) + '" target="_blank" rel="noopener">' + esc(lienLibelle(r)) + '</a>' : '') +
+          esc(url) + '" target="_blank" rel="noopener">' + esc(lienLibelle(r)) + '</a>' +
+          '<a class="small" style="display:block;text-align:center;margin:-2px 0 4px;" href="' + esc(lienGoogle(r)) +
+          '" target="_blank" rel="noopener">Site bloqué ? Y aller via Google</a>' : '') +
         '<button class="secondary" id="fiche-coeur">' + (estFavori(r) ? '❤️ Retirer' : '🤍 Coup de cœur') + '</button>' +
         '<button class="secondary" id="fiche-envoyer">📤 Envoyer</button>' +
       '</div>' +
