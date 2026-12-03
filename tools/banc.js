@@ -972,6 +972,24 @@ test("prix : extrait Brave (site ferme aux robots) et doublon qui apporte le pri
   assert.strictEqual(ctx.pageCategorie_({url: "https://www.ebay.fr/itm/1234567890", origine: "brave", prix: 120, titre: "Pull Golf Wang"}), false);
 });
 
+test("Lens vide : un 2e essai sans cache", () => {
+  const base = routeurBase();
+  let nLens = 0;
+  const w = monde((url, p, o) => {
+    if (url.indexOf("engine=google_lens") >= 0) {
+      nLens++;
+      if (nLens === 1) return [200, {error: "Google Lens hasn't returned any results for this query."}];
+      assert.ok(/no_cache=true/.test(url), "2e essai sans cache");
+      return [200, {visual_matches: [{title: "Fred Perry Cable Knit", link: "https://www.careofcarl.fr/fp", source: "Care of Carl"}]}];
+    }
+    return base(url, p, o);
+  });
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, photo]}).result;
+  assert.strictEqual(nLens, 2);
+  assert.ok(rec.sources.some(s => /Lens 2e essai \(1\)/.test(s)), rec.sources.join(" ; "));
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {

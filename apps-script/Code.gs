@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 verification par lots';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 lens 2e essai';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -515,6 +515,16 @@ function chercher_(produit, photo, db, entiere) {
         sources.push(lots[i].nom + (/Shopping/.test(lots[i].nom) ? ' « ' + lots[i].params.q + ' »' : '') + ' (' + l.length + ')');
         if (/Shopping/.test(lots[i].nom)) shoppingOk = true;
       });
+      // 03/12 : Lens revient parfois vide pour la meme photo (« hasn't returned any results ») alors qu'il donne
+      // 24 articles juste avant : un 2e essai (1 credit), Lens etant la meilleure source
+      var iLens = lots.map(function (l) { return l.nom; }).indexOf('Google Lens');
+      if (iLens >= 0 && !repsSerp[iLens].erreur && !lots[iLens].lire(repsSerp[iLens].o).length && serp.reste > servis) {
+        var rl = serpLot_(serp.cle, [Object.assign({}, lots[iLens].params, {no_cache: 'true'})])[0]; // le cache SerpApi rendrait le meme vide
+        servis += 1;
+        var ll = rl.erreur ? [] : lireLens_(rl.o);
+        cands = cands.concat(ll);
+        sources.push('Google Lens 2e essai (' + ll.length + ')');
+      }
     }
     // 3. Gemini : marque probable et nom courant de l'article, d'apres les pages a photo exacte (03/12)
     var id = null, dejaLa = false, requeteTitres = '';
