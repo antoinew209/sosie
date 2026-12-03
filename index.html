@@ -116,6 +116,7 @@
   .histo .t{font-size:0.95rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .x{border:none;background:none;color:var(--muted);font-size:1.15rem;width:44px;height:44px;flex:none;}
   nav{position:fixed;bottom:0;left:0;right:0;transform:translateZ(0);background:var(--card);border-top:1px solid var(--border);display:flex;padding-bottom:calc(env(safe-area-inset-bottom,0px) * 0.45);z-index:6;}
+  nav::after{content:'';position:absolute;top:100%;left:0;right:0;height:200px;background:var(--card);} /* jamais de bande vide sous la barre */
   nav button{flex:1;border:none;background:none;padding:9px 0 8px;font-size:0.76rem;color:var(--muted);position:relative;min-height:56px;}
   nav button svg{display:block;margin:0 auto 3px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
   nav button.on{color:var(--lien);font-weight:700;}
@@ -465,7 +466,7 @@ function recalerNav() {
     var portrait = window.innerHeight > window.innerWidth;
     var plein = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
     trou = Math.round(plein - window.innerHeight);
-    if (trou < 0 || trou > 60) trou = 0; // clavier ouvert ou mesure douteuse : on ne touche à rien
+    if (trou < 0 || trou > 150) trou = 0; // clavier ouvert ou mesure douteuse : on ne touche à rien
   }
   n.style.bottom = trou ? -trou + 'px' : '';
 }
