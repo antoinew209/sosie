@@ -464,6 +464,18 @@ function recalerNav() {
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
 }
 recalerNav();
+// 03/12 : dans le cas fautif, 100lvh vaut aussi 844 : la page courte reste sous 912 et iOS garde la fenêtre courte.
+// Hauteur mini = hauteur RÉELLE de l'écran (912) + 1 px, comme les onglets longs (Historique, Réglages) qui marchent.
+function hauteurPage() {
+  try {
+    if (!window.navigator.standalone) return;
+    var portrait = window.innerHeight > window.innerWidth;
+    var h = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
+    if (h > 0) document.body.style.minHeight = (h + 1) + 'px';
+  } catch (e) {}
+}
+hauteurPage();
+window.addEventListener('orientationchange', function () { setTimeout(hauteurPage, 300); });
 // 03/12 : à l'ouverture de l'app installée, iOS donne une fenêtre trop courte (844 au lieu de 912) puis se corrige
 // plus tard. Tant que l'écart existe, on lui fait recalculer la fenêtre (balise viewport réécrite + défilement d'1 px).
 function reveillerFenetre() {
