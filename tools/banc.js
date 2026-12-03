@@ -48,7 +48,7 @@ function monde(routeur) {
     ScriptApp: {getProjectTriggers: () => [], deleteTrigger: () => {},
       newTrigger: () => { const b = {timeBased: () => b, onMonthDay: () => b, atHour: () => b, inTimezone: () => b, create: () => b}; return b; }},
     Logger: {log: () => {}},
-    CacheService: {getScriptCache: () => ({get: k => cache[k] == null ? null : cache[k], put: (k, v) => { cache[k] = v; }})}
+    CacheService: {getScriptCache: () => ({get: k => cache[k] == null ? null : cache[k], put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }})}
   };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
@@ -1038,6 +1038,35 @@ test("verification : une adresse introuvable ne fait pas rouvrir les pages une p
   assert.strictEqual(r[0].code, 200);
   assert.strictEqual(r[7].code, 200);
   assert.ok(w.lots.length <= 7, "lots : " + w.lots.length); // coupe en deux, pas 8 appels un par un
+});
+
+test("recherche en deux temps : Lens d'abord, Brave et la suite apres, meme recherche", () => {
+  const base = routeurBase();
+  let nBrave = 0;
+  const w = monde((url, p, o) => {
+    if (url.indexOf("search.brave.com") >= 0) { nBrave++; return [200, {web: {results: [{title: "Jean droit brut Kiabi", url: "https://www.kiabi.com/jean-1.html", description: "Jean droit. 19,99 €"}]}, results: []}]; }
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [1, 2, 3, 4, 5].map(i => (
+      {title: "Jean droit brut " + i, link: "https://www.boutique" + i + ".fr/jean-" + i, source: "Boutique " + i, thumbnail: "https://img/" + i + ".jpg", price: {extracted_value: 30 + i, currency: "EUR"}}))}];
+    return base(url, p, o);
+  });
+  w.props.BRAVE_API_KEY = "b";
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const r1 = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, null, true]}).result;
+  assert.ok(r1 && r1.id, JSON.stringify(r1).slice(0, 200));
+  assert.strictEqual(r1.suite, true);
+  assert.strictEqual(nBrave, 0, "pas de Brave en 1re phase");
+  const r2 = w.ctx.handle({key: "k", fn: "suite", args: [r1.id, photo]}).result;
+  assert.ok(r2, "suite rendue");
+  assert.strictEqual(r2.id, r1.id);
+  assert.ok(!r2.suite);
+  assert.ok(nBrave > 0, "Brave en 2e phase");
+  assert.ok(r2.sources.some(s => /Lens/.test(s)) && r2.sources.some(s => /Brave/.test(s)), r2.sources.join(" ; "));
+  const db = JSON.parse(Object.values(w.fichiers).filter(f => f.nom === "db.json")[0].contenu);
+  assert.strictEqual(db.recherches.filter(x => x.id === r1.id).length, 1);
+  // trop peu d'articles en 1re phase : tout d'un coup, pas de suite
+  const w2 = monde(base);
+  const r3 = w2.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, null, true]}).result;
+  assert.ok(r3 && !r3.suite);
 });
 
 test("photos comparees : autre couleur -> 4 au plus, autre type -> ecarte", () => {

@@ -656,7 +656,7 @@ function chercherUn(entree, photo, visible, budget, entiere) {
   var mesure = setInterval(function () { DUREES.recherche = Date.now() - t0; }, 500);
   var etape1 = setTimeout(function () { etape(1); }, 4000);
   var jeton = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0, precision: entree.precision || '',
+  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0, precision: entree.precision || '', rapide: !entiere,
     photoDeEntree: !!photo && photo === entree.photo, entiereDeContexte: !!entiere && entiere === entree.contexte};
   var args = [entree, o.photoDeEntree ? null : photo, o.entiereDeContexte ? null : (entiere || null), o];
   return appel('analyserTrouver', args, 330000).catch(function (e) {
@@ -963,9 +963,43 @@ function reessayerPiece(i) {
 // On le relit toutes les 15 s pendant 3 min.
 
 // Prix des articles sans prix sûr : lus sur les sites APRÈS l'affichage, puis la liste se met à jour.
+// 04/12 (demande du user) : recherche en deux temps. Les premiers résultats (Lens) s'affichent tout de suite ;
+// la suite (marque, Brave, Vinted, Zalando…) arrive ensuite et remplace la liste, puis la vérification des prix.
+var SUITE_EN_COURS = '';
+function completerSuite(rec) {
+  SUITE_EN_COURS = rec.id;
+  rendreResultat();
+  var d = DEMANDES[rec.id] || {}, fin = Date.now() + 300000;
+  var garde = function (v) {
+    if (!REC || REC.id !== v.id) return;
+    v.dejaVu = REC.dejaVu; v.tempsApp = REC.tempsApp;
+    if (REC.produit.budget) v.produit.budget = REC.produit.budget;
+    REC = v;
+  };
+  // connexion coupée (app en arrière-plan) : le serveur va au bout ; on relit la recherche jusqu'à la suite finie
+  var relire = function () {
+    return appel('recherche', [rec.id], 30000).then(function (v) {
+      if (!v.suite || Date.now() > fin) return v;
+      return new Promise(function (ok) { setTimeout(ok, 8000); }).then(relire);
+    }, function (e) {
+      if (Date.now() > fin) throw e;
+      return new Promise(function (ok) { setTimeout(ok, 8000); }).then(relire);
+    });
+  };
+  appel('suite', [rec.id, d.photo || null], 330000).catch(function (e) {
+    if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
+    return relire();
+  }).then(garde).catch(function () {
+    if (REC && REC.id === rec.id) REC.suite = false; // suite perdue : on garde les premiers résultats
+  }).then(function () {
+    SUITE_EN_COURS = '';
+    if (REC && REC.id === rec.id) { REC.suite = false; rendreResultat(); verifierPrix(); charger(); }
+  });
+}
 var VERIF_EN_COURS = '';
 function verifierPrix() {
   var rec = REC;
+  if (rec && rec.id && rec.suite) { if (SUITE_EN_COURS !== rec.id) completerSuite(rec); return; }
   if (!rec || !rec.id || rec.verifie || !(rec.aVerifier > 0) || VERIF_EN_COURS === rec.id) return;
   VERIF_EN_COURS = rec.id;
   rendreResultat();
@@ -1223,6 +1257,7 @@ function rendreResultat() {
     var originaux = rec.resultats.filter(function (r) { return r.original; });
     if (originaux.length) html += '<h2 style="margin-top:4px;">⭐ Le modèle original, trouvé ici</h2>' + grille(originaux, 'originaux') + '<h2>Les dupes</h2>';
     var la = listeAdaptee(rec, FILTRE), l = la.l;
+    if (SUITE_EN_COURS === rec.id) html += '<div class="muted small" style="margin:0 2px 8px;">🔎 Premiers résultats : je cherche encore d\'autres articles (Vinted, Zalando, la marque…)</div>';
     if (VERIF_EN_COURS === rec.id) html += '<div class="muted small" style="margin:0 2px 8px;">⏳ On vérifie les prix sur les sites…</div>';
     if (la.assoupli) html += '<div class="alerte">Pas de dupe parfait : voici ce qui s\'en rapproche le plus.</div>';
     if (l.length) html += grille(l, 'resultats');

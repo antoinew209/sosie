@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 verif rapide';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 deux temps';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -123,7 +123,7 @@ var FUNCTIONS = {
   chercher: function (produit, photo) { return chercher_(produit || {}, photo || null); },
   classer: function (produit, recolte) { return classer_(produit || {}, recolte || {}); },
   // recolte + classement en un seul appel (une seule lecture et une seule ecriture Drive)
-  trouver: function (produit, photo, entiere) {
+  trouver: function (produit, photo, entiere, rapide) {
     CHRONO_ = {};
     DIAG_ = [];
     PHOTO_REF_ = photo || null;
@@ -132,7 +132,36 @@ var FUNCTIONS = {
     delete produit.chrono;
     var t = Date.now(), db = loadDb();
     chrono_('drive', t);
+    // 04/12 : en deux temps (pas pour une piece de tenue) : premiers resultats tout de suite, « suite » ensuite
+    if (rapide && !entiere) {
+      var p0 = JSON.stringify(produit);
+      var r1 = chercher_(produit, photo || null, db, null, {phase: 1});
+      if (r1.etat) {
+        var id1 = Utilities.getUuid().slice(0, 8), garde = false;
+        try {
+          CacheService.getScriptCache().put('suite_' + id1, JSON.stringify({etat: r1.etat, produit: p0}), 3600);
+          garde = true;
+        } catch (e) { DIAG_.push({suite: 'non gardee : ' + String(e.message || e).slice(0, 80)}); }
+        return classer_(produit, r1, db, {id: id1, suite: garde});
+      }
+      return classer_(produit, r1, db);
+    }
     return classer_(produit, chercher_(produit, photo || null, db, entiere || null), db);
+  },
+  // 04/12 : 2e phase d'une recherche en deux temps (marque, Brave, assouplissement) ; remplace la 1re dans l'historique
+  suite: function (id, photo) {
+    CHRONO_ = {};
+    DIAG_ = [];
+    var cache = CacheService.getScriptCache(), v = cache.get('suite_' + String(id || ''));
+    if (!v) throw new Error('suite introuvable (plus d\'une heure ?)');
+    var s0 = JSON.parse(v), produit = JSON.parse(s0.produit);
+    PHOTO_REF_ = photo || null;
+    PRECISION_ = String(produit.precision || '');
+    var t = Date.now(), db = loadDb();
+    chrono_('drive', t);
+    var rec = classer_(produit, chercher_(produit, null, db, null, {phase: 2, etat: JSON.parse(s0.etat)}), db, {id: id});
+    cache.remove('suite_' + id);
+    return rec;
   },
   // 03/12 (demande du user : chercher meme app en arriere-plan) : lecture + recherche en UN envoi. iPhone met
   // l'app en pause en arriere-plan, mais une fois l'envoi parti le serveur va au bout. Etat de la tache dans le
@@ -153,7 +182,7 @@ var FUNCTIONS = {
       if (entree.precision) p.precision = entree.precision;
       if (o.rayon && ['femme', 'homme'].indexOf(p.genre) < 0) p.genre = o.rayon;
       if (Number(o.budget) > 0) p.budget = Number(o.budget);
-      var rec = FUNCTIONS.trouver(p, photo, entiere);
+      var rec = FUNCTIONS.trouver(p, photo, entiere, !!o.rapide);
       rec.lectureMs = lecture;
       note(rec.id ? {id: rec.id} : {rec: rec});
       return rec;
@@ -488,7 +517,11 @@ function detecter_(photo) {
 // ---------------------------------------------------------------------------
 // entiere : photo complete d une tenue, cherchee AUSSI par Lens (la piece decoupee seule ne retrouvait plus
 // le lookbook Golf le Fleur, 03/12) ; 1 requete de plus.
-function chercher_(produit, photo, db, entiere) {
+// 04/12 (demande du user : premiers resultats vite, la suite apres) : o.phase 1 = Vision + Lens/Shopping seulement,
+// rend en plus o.etat (candidats bruts...) ; o.phase 2 (avec o.etat) = marque, Brave, assouplissement.
+function chercher_(produit, photo, db, entiere, o) {
+  o = o || {};
+  var phase = o.phase || 0;
   db = db || loadDb();
   var pays = db.reglages.pays || 'fr';
   var notes = [], sources = [], cands = [];
@@ -508,11 +541,17 @@ function chercher_(produit, photo, db, entiere) {
   else if (!serpActif) notes.push('Quota SerpApi du mois épuisé' + (brave.cle ? ' : Brave prend le relais.' : ' : recherche Gemini seule.'));
   entiere = photoPropre_(entiere);
   var photoExacte = entiere || photo, servis = 0, shoppingOk = false, indicesImage = [];
-  var fichier = null, fichier2 = null, lensEchec = false, imgUrl = '';
+  var fichier = null, fichier2 = null, lensEchec = false, imgUrl = '', servisAvant = 0;
+  if (phase === 2) { // suite : ce que la 1re phase a deja recolte
+    var et = o.etat || {};
+    cands = et.cands || []; indicesImage = et.indices || []; shoppingOk = !!et.shoppingOk;
+    servis = servisAvant = Number(et.servis) || 0;
+    notes = (et.notes || []).slice(); sources = (et.sources || []).slice();
+  }
   try {
     // 1. Vision : la photo entiere (ou la piece) telle quelle
     var visionOk = false;
-    if (vision.cle && vision.reste > 0 && (photoExacte || produit.image)) {
+    if (phase !== 2 && vision.cle && vision.reste > 0 && (photoExacte || produit.image)) {
       var tv0 = Date.now(), vw = visionWeb_(vision.cle, photoExacte, photoExacte ? '' : produit.image);
       chrono_('vision', tv0);
       if (vw.erreur) notes.push('Recherche par image (Vision) : ' + vw.erreur);
@@ -526,7 +565,7 @@ function chercher_(produit, photo, db, entiere) {
     }
     // 2. SerpApi : Lens visuel + Shopping (+ Lens exact seulement sans Vision)
     var shopping2Differe = false;
-    if (serpActif) {
+    if (serpActif && phase !== 2) {
       imgUrl = produit.image;
       if (!imgUrl && photo) { var tf = Date.now(); fichier = photoPublique_(photo); imgUrl = fichier.url; chrono_("photoDrive", tf); }
       if (!imgUrl) notes.push('Google Lens non lancé : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vêtement seul pour l\'activer.');
@@ -568,7 +607,7 @@ function chercher_(produit, photo, db, entiere) {
     }
     // 03/12 (choix du user) : Lens de secours chez SearchApi (SEARCHAPI_KEY) quand SerpApi Lens echoue, revient
     // vide ou n'a plus de quota. Seulement avec une image (Lens ne cherche pas sur du texte).
-    var lensAttendu = lensEchec || (!serpActif && (photo || produit.image));
+    var lensAttendu = phase !== 2 && (lensEchec || (!serpActif && (photo || produit.image)));
     if (lensAttendu && lens2.cle && lens2.reste > 0) {
       if (!imgUrl) imgUrl = produit.image || '';
       if (!imgUrl && photo) { if (!fichier) fichier = photoPublique_(photo); imgUrl = fichier.url; }
@@ -583,6 +622,16 @@ function chercher_(produit, photo, db, entiere) {
     }
     // 03/12 (demande du user) : sans Lens les resultats sont mauvais -> pas de resultat du tout, a relancer
     if (lensEchec) throw new Error('Google Lens n\'a rien renvoyé pour cette photo (raté passager de Google). Relance la recherche dans une minute.');
+    // 04/12 : 1re phase -> on rend deja ce qu'on a (s'il y a de quoi montrer), la suite viendra par « suite »
+    if (phase === 1) {
+      var etat = JSON.stringify({cands: cands, indices: indicesImage, shoppingOk: shoppingOk, servis: servis, notes: notes, sources: sources});
+      for (var nk = cands.length; etat.length > 90000 && nk > 10; nk -= 10) { // cache Apps Script : 100 Ko par valeur
+        etat = JSON.stringify({cands: cands.slice(0, nk - 10), indices: indicesImage, shoppingOk: shoppingOk, servis: servis, notes: notes, sources: sources});
+      }
+      var r1 = finRecolte_(JSON.parse(etat).cands, produit, notes.slice(), sources.slice(), true, pays);
+      if (r1.candidats.length >= PHASE1_MIN) { r1.etat = etat; return r1; }
+      DIAG_.push({phase1: 'trop peu (' + r1.candidats.length + ') : recherche complete d\'un coup'});
+    }
     // 3. Gemini : marque probable et nom courant de l'article, d'apres les pages a photo exacte (03/12)
     var id = null, dejaLa = false, requeteTitres = '';
     var exacts = cands.filter(function (c) { return c.exact; });
@@ -672,12 +721,16 @@ function chercher_(produit, photo, db, entiere) {
       if (n) notes.push('Recherche assouplie en ' + n + ' palier(s) : les critères stricts donnaient trop peu d\'articles.');
     }
   } finally {
-    if (servis) consommeSerp_(servis);
+    if (servis - servisAvant) consommeSerp_(servis - servisAvant);
     if (fichier) { try { fichier.fichier.setTrashed(true); } catch (e2) {} }
     if (fichier2) { try { fichier2.fichier.setTrashed(true); } catch (e3) {} }
   }
 
-  if (modelesRecherche_().length) { // seulement le jour ou la veille a trouve une recherche Google gratuite
+  return finRecolte_(cands, produit, notes, sources, false, pays);
+}
+// fin commune des phases : recherche Gemini eventuelle, doublons, filtres, liens IA, ordre
+function finRecolte_(cands, produit, notes, sources, rapide, pays) {
+  if (!rapide && modelesRecherche_().length) { // seulement le jour ou la veille a trouve une recherche Google gratuite
     try {
       var g = rechercheGemini_(produit, pays);
       cands = cands.concat(g.articles);
@@ -1265,6 +1318,7 @@ var SCHEMA_MEMES = {type: 'object', properties: {memes: {type: 'array', items: {
 // classement ne voit que les titres. Les vignettes des articles gardes sont comparees a la photo du user par
 // Gemini (un appel, VISUEL_MAX images) : ressemblance visuelle ; autre couleur -> 4 au plus ; autre type -> ecarte.
 var VISUEL_MAX = 20;
+var PHASE1_MIN = 4;                     // 1re phase montree seulement avec 4 articles au moins
 var CLASSEMENT_LOT = 16;                // candidats par appel de classement (appels en parallele)
 var SCHEMA_VISUEL = {type: 'object', properties: {notes: {type: 'array', items: {type: 'object', properties: {
   i: {type: 'integer', description: 'Numero du candidat'},
@@ -1491,7 +1545,8 @@ var SYS_CLASSEMENT = 'Tu es un acheteur mode exigeant. Tu compares des articles 
   'Mefie-toi des boutiques frauduleuses (site sans rapport avec ' +
   'la mode, titre spam avec un nom de celebrite) : marque-les suspect. Reponds en francais.';
 
-function classer_(produit, recolte, db) {
+function classer_(produit, recolte, db, o) {
+  o = o || {};
   db = db || loadDb();
   var cands = (recolte.candidats || []).slice().sort(function (a, b) { return (a.assoupli || 0) - (b.assoupli || 0); }).slice(0, CANDIDATS_MAX);
   if (!cands.length) { // rien trouve : on l'explique, sans l'enregistrer dans l'historique
@@ -1593,7 +1648,7 @@ function classer_(produit, recolte, db) {
   livraisonsLu_(res, notes, db);
 
   var rec = {
-    id: Utilities.getUuid().slice(0, 8),
+    id: o.id || Utilities.getUuid().slice(0, 8),
     date: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm"),
     produit: produit,
     resultats: res,
@@ -1611,6 +1666,8 @@ function classer_(produit, recolte, db) {
       d[k] = d[k] || {};
       Object.keys(db[k] || {}).forEach(function (e) { d[k][e] = db[k][e]; });
     });
+    if (o.suite) rec.suite = true;
+    d.recherches = d.recherches.filter(function (x) { return x.id !== rec.id; }); // 2e phase : remplace la 1re
     d.recherches.unshift(rec);
     d.recherches = d.recherches.slice(0, HISTORIQUE_MAX);
   });
