@@ -15,7 +15,7 @@ cd apps-script && clasp push -f && clasp redeploy AKfycbyjXUAxr4QQlSnfFzsppL2rU_
 Puis commit + push de la page. Logs réels : `clasp logs --simplified` (en retard, lignes `[sosie] RECHERCHE / MANCHES`).
 
 ## Pipeline `trouver`
-Vision Web Detection (photo exacte + indices, `VISION_API_KEY`, 900/mois) → SerpApi si quota, 2 crédits max (photo : Lens + Shopping ; texte : 2 Shopping ; pièce de tenue : Lens seul ; Lens exact seulement sans clé Vision) → `marqueProbable_` (marque + requête tirée des titres) → Brave (`BRAVE_API_KEY`, 450/mois civil, 3 requêtes : requête web + images (titres/requete2) + marque entre guillemets) → `dedoublonne_` → `ordonne_` → 48 max → `classer_` (similarite, memeArticle, suspect, liste, presse) → `sansDoublons_` → magasins LU.
+Vision Web Detection (photo exacte + indices, `VISION_API_KEY`, 900/mois) → SerpApi si quota, 2 crédits max (photo : Lens + Shopping ; texte : 2 Shopping ; pièce de tenue : Lens seul ; Lens exact seulement sans clé Vision) → Lens de secours SearchApi (`SEARCHAPI_KEY`, compteur total `LENS2_N` ≤ 100) si Lens SerpApi en erreur/vide/sans quota → `marqueProbable_` (marque + requête tirée des titres) → Brave (`BRAVE_API_KEY`, 450/mois civil, 3 requêtes : requête web + images (titres/requete2) + marque entre guillemets) → `dedoublonne_` → `ordonne_` → 48 max → `classer_` (similarite, memeArticle, suspect, liste, presse) → `sansDoublons_` → magasins LU.
 
 Un compte SerpApi par personne (choix du user 03/12) : l'appareil envoie `compte` (réglage Moi / Ma fille) ; compte 2 = `SERPAPI_KEY_2`, `SERP_RESTE_2`… (`pS_`). Jamais de bascule d'un compte à l'autre.
 

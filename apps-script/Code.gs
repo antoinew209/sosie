@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 affiner';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 lens secours';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -500,7 +500,7 @@ function chercher_(produit, photo, db, entiere) {
   //  - Gemini : marque probable et vrai nom de l'article d'apres ces pages ; puis classement
   //  - SerpApi (250/mois) : Lens visuel (dupes ressemblants avec prix) + Shopping (prix)
   //  - Brave (450/mois civil) : complement texte ; relais de Shopping et de la recherche de marque si SerpApi est vide
-  var serp = serpDispo_(), vision = visionDispo_(), brave = braveDispo_();
+  var serp = serpDispo_(), vision = visionDispo_(), brave = braveDispo_(), lens2 = lens2Dispo_();
   var serpActif = !!serp.cle && !(serp.reste >= 0 && serp.reste < SERP_PAR_RECHERCHE + SERP_RESERVE);
   DIAG_.push({quotaSerpApi: serp.cle ? serp.reste : 'pas de cle', vision: vision.cle ? vision.reste : 'pas de cle',
     brave: brave.cle ? brave.reste : 'pas de cle', image: produit.image ? 'oui' : 'non', requete: produit.requete || ''});
@@ -508,7 +508,7 @@ function chercher_(produit, photo, db, entiere) {
   else if (!serpActif) notes.push('Quota SerpApi du mois épuisé' + (brave.cle ? ' : Brave prend le relais.' : ' : recherche Gemini seule.'));
   entiere = photoPropre_(entiere);
   var photoExacte = entiere || photo, servis = 0, shoppingOk = false, indicesImage = [];
-  var fichier = null, fichier2 = null;
+  var fichier = null, fichier2 = null, lensEchec = false, imgUrl = '';
   try {
     // 1. Vision : la photo entiere (ou la piece) telle quelle
     var visionOk = false;
@@ -527,7 +527,7 @@ function chercher_(produit, photo, db, entiere) {
     // 2. SerpApi : Lens visuel + Shopping (+ Lens exact seulement sans Vision)
     var shopping2Differe = false;
     if (serpActif) {
-      var imgUrl = produit.image;
+      imgUrl = produit.image;
       if (!imgUrl && photo) { var tf = Date.now(); fichier = photoPublique_(photo); imgUrl = fichier.url; chrono_("photoDrive", tf); }
       if (!imgUrl) notes.push('Google Lens non lancé : pas d\'image de l\'article (le site bloque la lecture de sa page). Ajoute une capture du vêtement seul pour l\'activer.');
       var lots = [];
@@ -555,6 +555,7 @@ function chercher_(produit, photo, db, entiere) {
       // 03/12 : Lens revient parfois vide pour la meme photo (« hasn't returned any results ») alors qu'il donne
       // 24 articles juste avant : un 2e essai (1 credit), Lens etant la meilleure source
       var iLens = lots.map(function (l) { return l.nom; }).indexOf('Google Lens');
+      if (iLens >= 0 && repsSerp[iLens].erreur) lensEchec = true;
       if (iLens >= 0 && !repsSerp[iLens].erreur && !lots[iLens].lire(repsSerp[iLens].o).length && serp.reste > servis) {
         var rl = serpLot_(serp.cle, [Object.assign({}, lots[iLens].params, {no_cache: 'true'})])[0]; // le cache SerpApi rendrait le meme vide
         servis += 1;
@@ -562,9 +563,26 @@ function chercher_(produit, photo, db, entiere) {
         cands = cands.concat(ll);
         sources.push('Google Lens 2e essai (' + ll.length + ')');
         // 03/12 (demande du user) : sans Lens les resultats sont mauvais -> pas de resultat du tout, a relancer
-        if (!ll.length) throw new Error('Google Lens n\'a rien renvoyé pour cette photo (raté passager de Google). Relance la recherche dans une minute.');
+        if (!ll.length) lensEchec = true;
       }
     }
+    // 03/12 (choix du user) : Lens de secours chez SearchApi (SEARCHAPI_KEY) quand SerpApi Lens echoue, revient
+    // vide ou n'a plus de quota. Seulement avec une image (Lens ne cherche pas sur du texte).
+    var lensAttendu = lensEchec || (!serpActif && (photo || produit.image));
+    if (lensAttendu && lens2.cle && lens2.reste > 0) {
+      if (!imgUrl) imgUrl = produit.image || '';
+      if (!imgUrl && photo) { if (!fichier) fichier = photoPublique_(photo); imgUrl = fichier.url; }
+      var tl2 = Date.now(), r2 = lens2_(lens2.cle, imgUrl, pays);
+      chrono_('lensSecours', tl2);
+      if (r2.erreur) notes.push('Google Lens de secours : ' + r2.erreur);
+      else {
+        cands = cands.concat(r2.liste);
+        sources.push('Google Lens secours (' + r2.liste.length + ')');
+        if (r2.liste.length) lensEchec = false;
+      }
+    }
+    // 03/12 (demande du user) : sans Lens les resultats sont mauvais -> pas de resultat du tout, a relancer
+    if (lensEchec) throw new Error('Google Lens n\'a rien renvoyé pour cette photo (raté passager de Google). Relance la recherche dans une minute.');
     // 3. Gemini : marque probable et nom courant de l'article, d'apres les pages a photo exacte (03/12)
     var id = null, dejaLa = false, requeteTitres = '';
     var exacts = cands.filter(function (c) { return c.exact; });
@@ -863,6 +881,47 @@ function lireSerp_(rep) {
   if (o.error && !/hasn't returned any results|no results/i.test(o.error)) throw new Error(String(o.error).slice(0, 140));
   if (rep.getResponseCode() !== 200 && !o.error) throw new Error('HTTP ' + rep.getResponseCode());
   return o;
+}
+// ---------------------------------------------------------------------------
+// Lens de secours : SearchApi.io (cle SEARCHAPI_KEY). 100 requetes offertes a l'inscription : compteur TOTAL
+// (pas mensuel) en propriete LENS2_N, jamais au-dela de LENS2_MAX -> jamais de facture.
+// ---------------------------------------------------------------------------
+var LENS2_MAX = 100;
+function lens2Dispo_() {
+  var sp = PropertiesService.getScriptProperties(), cle = sp.getProperty('SEARCHAPI_KEY');
+  if (!cle) return {cle: ''};
+  return {cle: cle, reste: LENS2_MAX - Number(sp.getProperty('LENS2_N') || 0)};
+}
+function lens2_(cle, imgUrl, pays) {
+  if (!imgUrl) return {erreur: 'pas d\'image'};
+  var sp = PropertiesService.getScriptProperties();
+  sp.setProperty('LENS2_N', String(Number(sp.getProperty('LENS2_N') || 0) + 1)); // compte avant l'appel
+  var r;
+  try {
+    r = UrlFetchApp.fetch('https://www.searchapi.io/api/v1/search?engine=google_lens&search_type=visual_matches&hl=fr&country=' +
+      encodeURIComponent(String(pays || 'fr').toLowerCase()) + '&url=' + encodeURIComponent(imgUrl),
+      {headers: {Authorization: 'Bearer ' + cle}, muteHttpExceptions: true});
+  } catch (e) { return {erreur: String(e.message || e).slice(0, 120)}; }
+  var code = r.getResponseCode(), o = {};
+  try { o = JSON.parse(r.getContentText() || '{}'); } catch (e2) {}
+  DIAG_.push({moteur: 'searchapi lens', http: code, nb: (o.visual_matches || []).length});
+  if (code !== 200) {
+    if (code === 401 || code === 402 || code === 403) sp.setProperty('LENS2_N', String(LENS2_MAX)); // cle refusee / credits finis
+    return {erreur: 'HTTP ' + code + (code === 401 || code === 403 ? ' (cle refusee)' : code === 402 ? ' (credits epuises)' : '')};
+  }
+  return {liste: lireLens2_(o)};
+}
+function deviseTexte_(t) {
+  t = String(t || '');
+  return /€/.test(t) ? 'EUR' : /£/.test(t) ? 'GBP' : /CHF/.test(t) ? 'CHF' : /HK\$/.test(t) ? 'HKD' : /\$/.test(t) ? 'USD' : '';
+}
+function lireLens2_(o) {
+  return (o.visual_matches || []).filter(function (m) { return !HORS_BOUTIQUE.test(hote_(m.link)); }).slice(0, 24).map(function (m) {
+    var stock = String(m.stock_information || '');
+    return cand_({titre: m.title, marchand: m.source, url: m.link, image: m.thumbnail || (m.image || {}).link,
+      prix: m.extracted_price, devise: m.currency || deviseTexte_(m.price), origine: 'lens',
+      enStock: /out of stock|rupture|épuisé|indisponible/i.test(stock) ? false : undefined});
+  }).filter(function (c) { return c.url && c.titre; });
 }
 // Lens renvoie aussi Pinterest, Instagram, des blogs... : seules les boutiques nous interessent.
 var HORS_BOUTIQUE = /(^|\.)(pinterest\.[a-z.]+|instagram\.com|facebook\.com|youtube\.com|tiktok\.com|reddit\.com|x\.com|twitter\.com|wikipedia\.org|blogspot\.[a-z.]+|wordpress\.com|medium\.com|tumblr\.com|threads\.net|lemon8-app\.com|weheartit\.com)$/;

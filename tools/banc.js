@@ -997,6 +997,38 @@ test("Lens vide : un 2e essai sans cache", () => {
   assert.ok(/Google Lens n'a rien renvoy/.test(r2.error || ""), JSON.stringify(r2).slice(0, 200));
 });
 
+test("Lens de secours SearchApi : SerpApi Lens vide ou sans quota", () => {
+  const base = routeurBase();
+  const photo = {data: "eA==", type: "image/jpeg"};
+  let n2 = 0;
+  const r2 = (url, p, o) => {
+    if (url.indexOf("searchapi.io") >= 0) {
+      n2++;
+      assert.ok(/engine=google_lens/.test(url) && /search_type=visual_matches/.test(url));
+      return [200, {visual_matches: [{title: "Pull torsade ecru", link: "https://www.zalando.fr/p1", source: "Zalando",
+        price: "39,95 €", extracted_price: 39.95, thumbnail: "https://img.fr/a.jpg", stock_information: "En stock"}]}];
+    }
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {error: "Google Lens hasn't returned any results for this query."}];
+    return base(url, p, o);
+  };
+  const w = monde(r2);
+  w.props.SEARCHAPI_KEY = "s";
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, photo]}).result;
+  assert.ok(rec, "pas d'erreur grace au secours");
+  assert.strictEqual(n2, 1);
+  assert.ok(rec.sources.some(s => /Lens secours \(1\)/.test(s)), rec.sources.join(" ; "));
+  assert.strictEqual(w.props.LENS2_N, "1");
+  const l = w.ctx.lireLens2_({visual_matches: [{title: "A", link: "https://x.fr/a", source: "X", price: "$14", extracted_price: 14}]});
+  assert.strictEqual(l[0].prixOrigine, "14 USD");
+  // plafond atteint : pas d'appel, erreur « relance » comme avant
+  const w3 = monde(r2);
+  w3.props.SEARCHAPI_KEY = "s"; w3.props.LENS2_N = "100";
+  const before = n2;
+  const e3 = w3.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, photo]});
+  assert.strictEqual(n2, before);
+  assert.ok(/Google Lens n'a rien renvoy/.test(e3.error || ""));
+});
+
 test("photos comparees : autre couleur -> 4 au plus, autre type -> ecarte", () => {
   const w = monde((url, p) => {
     if (/vignette/.test(url)) return [200, {image: "image/jpeg"}];
