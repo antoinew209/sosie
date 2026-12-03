@@ -184,9 +184,7 @@
       <textarea id="entree" placeholder="Colle le lien vers un article ou décris la pièce que tu recherches : type, couleur, matière, coupe (ex : pull col rond laine beige oversize)"></textarea>
       <div class="row" style="margin-top:10px;">
         <button class="secondary" id="btn-galerie" type="button" style="flex:1;">🖼️ Galerie</button>
-        <button class="secondary" id="btn-camera" type="button" style="flex:1;">📷 Caméra</button>
         <input type="file" id="photo" accept="image/*" hidden>
-        <input type="file" id="photo-cam" accept="image/*" capture="environment" hidden>
       </div>
       <div id="photo-bloc" hidden>
         <div class="photo-chip">
@@ -528,10 +526,8 @@ window.addEventListener('scroll', function () { clearTimeout(finDefil); finDefil
 // ---------------------------------------------------------------------------
 // Saisie : photo (galerie ou appareil) (réduite à 1024 px), budget
 // ---------------------------------------------------------------------------
-// 03/12 (demande du user) : un bouton pour la galerie, un pour l'appareil photo (capture : ouvre la caméra)
+// 03/12 (choix du user) : un seul bouton photo ; le menu d'iOS propose Photothèque ou appareil photo
 $('btn-galerie').onclick = function () { $('photo').click(); };
-$('btn-camera').onclick = function () { $('photo-cam').click(); };
-$('photo-cam').onchange = function () { lirePhoto.call(this); };
 $('photo').onchange = function () { lirePhoto.call(this); };
 function lirePhoto() {
   var f = this.files && this.files[0];
