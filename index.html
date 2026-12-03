@@ -464,6 +464,21 @@ function recalerNav() {
   var n = document.querySelector('nav');
   if (!n) return;
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
+  // 03/12 : en défilant, iOS (app installée) affiche la page sur tout l'écran (100lvh = 912) mais place la barre
+  // sur une fenêtre de 844 : du contenu passe sous la barre. Barre recalée sur la hauteur visible dans ce cas
+  // SEULEMENT (à l'ouverture, 100lvh vaut 844 et rien ne s'affiche plus bas : on ne touche à rien).
+  try {
+    var haut = 0;
+    if (window.navigator.standalone) {
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none;';
+      document.body.appendChild(d);
+      var plein = Math.round(d.getBoundingClientRect().height); d.remove();
+      if (plein - window.innerHeight > 20 && plein - window.innerHeight < 150) haut = plein;
+    }
+    if (haut) { n.style.bottom = 'auto'; n.style.top = (haut - n.offsetHeight) + 'px'; }
+    else { n.style.top = ''; n.style.bottom = ''; }
+  } catch (e) {}
 }
 // 03/12 : zone de saisie juste assez haute pour sa consigne entière (sans marge), quelle que soit la largeur
 function ajusterEntree() {
