@@ -175,6 +175,7 @@
 <main>
   <!-- ===================== Chercher ===================== -->
   <section class="tab active" id="tab-chercher">
+    <div class="muted small" id="mesures-ecran" style="margin:0 0 10px;word-break:break-all;"></div>
     <div class="card">
       <textarea id="entree" placeholder="Colle un lien (Zara, Sézane…) ou décris : « jean baggy bleu clair »"></textarea>
       <div class="row" style="margin-top:10px;">
@@ -307,7 +308,6 @@
       </div>
       <div style="text-align:center;"><button class="link" id="revoir-intro">Revoir l'introduction</button></div>
     </details>
-    <div class="muted small" id="mesures-ecran" style="margin-top:16px;word-break:break-all;"></div>
   </section>
 </main>
 
@@ -447,7 +447,7 @@ function onglet(nom) {
   document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === nom); });
   window.scrollTo(0, 0);
   setTimeout(recalerNav, 30); // 03/12 : barre du bas recalée sur chaque onglet (iPhone)
-  if (nom === 'reglages') setTimeout(mesurerEcran, 60);
+  setTimeout(mesurerEcran, 60);
   if (nom === 'favoris') rendreFavoris();
   if (nom === 'reglages' && ETAT && ETAT.veille && !ETAT.veille.vue) {
     appel('veilleVue').then(majEtat).catch(function () {});
@@ -485,6 +485,7 @@ function mesurerEcran() {
   } catch (e) {}
 }
 recalerNav();
+setTimeout(mesurerEcran, 1000);
 window.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(recalerNav, 50); });
 window.addEventListener('pageshow', recalerNav);
