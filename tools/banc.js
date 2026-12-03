@@ -659,7 +659,7 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
   const appelsB = w.appels.filter(a => /api\.search\.brave\.com/.test(a.url));
   assert.ok(appelsB.every(a => /homme/.test(decodeURIComponent(a.url))), "genre ajoute aux requetes Brave");
   assert.strictEqual(appelsB.length, 3, "SerpApi vide : requete + requete2 (images) + Zalando/Veepee");
-  assert.ok(/site:zalando\.fr OR site:zalando-prive\.fr OR site:veepee\.fr/.test(decodeURIComponent(appelsB[2].url)), "Zalando, Zalando Prive, Veepee");
+  assert.ok(/site:zalando\.fr OR site:zalando-prive\.fr OR site:veepee\.fr OR site:vinted\.fr/.test(decodeURIComponent(appelsB[2].url)), "Zalando, Zalando Prive, Veepee");
   assert.ok(!w.appels.some(a => /serpapi\.com\/search/.test(a.url)), "aucun appel SerpApi payant");
   const b = rec.resultats.find(r => /boutique\.fr/.test(r.url));
   assert.ok(b && b.titre === "Ballerines homme cuir verni" && b.origine === "brave" && b.image, JSON.stringify(b));

@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 zalando veepee';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 vinted dupes';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -602,8 +602,8 @@ function chercher_(produit, photo, db, entiere) {
       {
         // 03/12 : la 2e requete passe par la recherche d'images Brave : des fiches avec photo (les pages web en ont peu)
         qb.push({q: rq2 || produit.requete, images: true});
-        // 03/12 (demande du user) : Zalando, Zalando Prive et Veepee (operateur OR de Brave : une seule requete)
-        if (produit.requete) qb.push({q: produit.requete + ' (site:zalando.fr OR site:zalando-prive.fr OR site:veepee.fr)'});
+        // 03/12 (demande du user) : Zalando, Zalando Prive, Veepee et Vinted (operateur OR de Brave : une seule requete)
+        if (produit.requete) qb.push({q: produit.requete + ' (site:zalando.fr OR site:zalando-prive.fr OR site:veepee.fr OR site:vinted.fr)'});
         // 03/12 : marque entre guillemets (« Golf le Fleur » sans guillemets ramenait des pulls de golf Decathlon)
         if (id && !dejaLa) qb.push({q: '"' + id.marque + '" ' + paramsMarque_(produit, id, pays).q.slice(id.marque.length).trim(), marque: true});
         // 03/12 : l'original d'occasion (le user attendait l'annonce eBay) : marque + type d'article sur eBay,
