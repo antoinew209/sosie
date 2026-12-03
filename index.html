@@ -27,7 +27,9 @@
   }
   *{box-sizing:border-box;}
   [hidden]{display:none !important;}
-  html{min-height:100%;background:var(--bg);}
+  /* 03/12 : en app installee, iOS (mesure : fenetre 844 px sur un ecran de 912) ne donne pas a la page les 68 px du bas.
+     Rien ne peut s'y afficher ; cette bande prend la couleur du fond de html -> celle de la barre, qui parait aller en bas. */
+  html{min-height:100%;background:var(--card);}
   body{min-height:100vh;min-height:100dvh;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
     padding-bottom:calc(70px + env(safe-area-inset-bottom,0px));-webkit-text-size-adjust:100%;}
   a{color:var(--lien);}
@@ -175,7 +177,6 @@
 <main>
   <!-- ===================== Chercher ===================== -->
   <section class="tab active" id="tab-chercher">
-    <div class="muted small" id="mesures-ecran" style="margin:0 0 10px;word-break:break-all;"></div>
     <div class="card">
       <textarea id="entree" placeholder="Colle un lien (Zara, Sézane…) ou décris : « jean baggy bleu clair »"></textarea>
       <div class="row" style="margin-top:10px;">
@@ -447,7 +448,6 @@ function onglet(nom) {
   document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === nom); });
   window.scrollTo(0, 0);
   setTimeout(recalerNav, 30); // 03/12 : barre du bas recalée sur chaque onglet (iPhone)
-  setTimeout(mesurerEcran, 60);
   if (nom === 'favoris') rendreFavoris();
   if (nom === 'reglages' && ETAT && ETAT.veille && !ETAT.veille.vue) {
     appel('veilleVue').then(majEtat).catch(function () {});
@@ -460,32 +460,8 @@ function recalerNav() {
   var n = document.querySelector('nav');
   if (!n) return;
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
-  mesurerEcran();
-}
-// 03/12 (temporaire) : mesures de l'écran, à l'ouverture et maintenant, affichées en bas de Réglages pour
-// comprendre la bande vide sous la barre sur iPhone (capture demandée au user)
-var MESURE_OUVERTURE = '';
-function mesurerEcran() {
-  try {
-    var sonde = function (css) {
-      var d = document.createElement('div');
-      d.style.cssText = 'position:fixed;top:0;left:0;width:1px;visibility:hidden;pointer-events:none;' + css;
-      document.body.appendChild(d);
-      var v = Math.round(d.getBoundingClientRect().height); d.remove(); return v;
-    };
-    var n = document.querySelector('nav').getBoundingClientRect(), vv = window.visualViewport;
-    var m = 'ih ' + window.innerHeight + ' iw ' + window.innerWidth + ' sc ' + screen.width + 'x' + screen.height +
-      ' ch ' + document.documentElement.clientHeight + ' vv ' + (vv ? Math.round(vv.height) + '/' + Math.round(vv.offsetTop) : '-') +
-      ' lvh ' + sonde('height:100lvh') + ' dvh ' + sonde('height:100dvh') + ' svh ' + sonde('height:100svh') +
-      ' sab ' + sonde('height:env(safe-area-inset-bottom,0px)') + ' sat ' + sonde('height:env(safe-area-inset-top,0px)') +
-      ' nav ' + Math.round(n.top) + '-' + Math.round(n.bottom) + ' st ' + (window.navigator.standalone ? 1 : 0) + ' sy ' + Math.round(window.scrollY);
-    if (!MESURE_OUVERTURE) MESURE_OUVERTURE = m;
-    var el = document.getElementById('mesures-ecran');
-    if (el) el.textContent = 'Mesures écran — ouverture : ' + MESURE_OUVERTURE + ' | maintenant : ' + m;
-  } catch (e) {}
 }
 recalerNav();
-setTimeout(mesurerEcran, 1000);
 window.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(recalerNav, 50); });
 window.addEventListener('pageshow', recalerNav);
