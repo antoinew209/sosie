@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 recadrage seconde main';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 ia en parallele';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1134,8 +1134,9 @@ var SCHEMA_VISUEL = {type: 'object', properties: {notes: {type: 'array', items: 
   i: {type: 'integer', description: 'Numero du candidat'},
   similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle avec la reference (forme, col, maille, details, couleurs)'},
   couleurProche: {type: 'boolean', description: 'false si la couleur dominante est nettement differente (marron ou noir pour un blanc casse)'},
-  memeType: {type: 'boolean', description: 'false si ce n\'est pas le meme type de vetement (pantalon pour un pull...)'}},
-  required: ['i', 'similarite', 'couleurProche', 'memeType']}}}, required: ['notes']};
+  memeType: {type: 'boolean', description: 'false si ce n\'est pas le meme type de vetement (pantalon pour un pull...)'},
+  memeModele: {type: 'boolean', description: 'true SEULEMENT si c\'est exactement le meme modele que la reference'}},
+  required: ['i', 'similarite', 'couleurProche', 'memeType', 'memeModele']}}}, required: ['notes']};
 function imagesBase64_(urls, maxOctets) {
   var reps = [];
   try {
@@ -1154,59 +1155,62 @@ function imagesBase64_(urls, maxOctets) {
 function photoRef_() {
   try { return photoPropre_(PHOTO_REF_); } catch (e) { return null; }
 }
-function comparerPhotos_(res) {
+// 03/12 (temps de reponse) : preparee AVANT le classement (candidats dans l'ordre de la recolte, sauf photos
+// exactes) et envoyee en meme temps que lui ; memeModele sert aussi a confirmer l'original (plus d'appel a part)
+function preparerVisuel_(cands) {
   var ref = photoRef_();
-  if (!ref) return;
-  var a = res.filter(function (o) { return o.garder && !o.exact && urlPropre_(o.image); })
-    .sort(function (x, y) { return y.similarite - x.similarite; }).slice(0, VISUEL_MAX);
-  if (!a.length) return;
-  var t = Date.now(), ims = imagesBase64_(a.map(function (o) { return o.image; }), 1500000), vus = [], imgs = [];
-  ims.forEach(function (im, k) { if (im) { vus.push(a[k]); imgs.push(im); } });
-  if (!imgs.length) return;
-  var notes = [];
-  try {
-    var r = appelIA_({modeles: GEMINI_MODELES, images: [ref].concat(imgs), schema: SCHEMA_VISUEL, max: 3000,
-      systeme: 'Tu compares des photos de vetements avec un oeil d\'acheteur mode exigeant.',
-      texte: 'Image 1 : le vetement de reference (s\'il y a une personne, regarde seulement ce vetement). Images suivantes : ' +
-        'les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. Note chaque candidat : ressemblance visuelle ' +
-        'avec la reference (forme, col, maille, rayures, details), couleur proche ou non, meme type de vetement ou non.'});
-    notes = (r.json || {}).notes || [];
-  } catch (e) { return; } // IA muette : on garde les notes du classement
-  var vu = 0;
-  notes.forEach(function (n) {
-    var o = n && vus[n.i];
+  if (!ref) return null;
+  var idx = [];
+  cands.forEach(function (c, i) { if (!c.exact && urlPropre_(c.image) && idx.length < VISUEL_MAX) idx.push(i); });
+  if (!idx.length) return null;
+  var t = Date.now(), ims = imagesBase64_(idx.map(function (i) { return cands[i].image; }), 1500000), vus = [], imgs = [];
+  ims.forEach(function (im, k) { if (im) { vus.push(idx[k]); imgs.push(im); } });
+  chrono_('vignettes', t);
+  if (!imgs.length) return null;
+  return {vus: vus, appel: {modeles: GEMINI_MODELES, images: [ref].concat(imgs), schema: SCHEMA_VISUEL, max: 3000,
+    systeme: 'Tu compares des photos de vetements avec un oeil d\'acheteur mode exigeant.',
+    texte: 'Image 1 : le vetement de reference (s\'il y a une personne, regarde seulement ce vetement). Images suivantes : ' +
+      'les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. Note chaque candidat : ressemblance visuelle ' +
+      'avec la reference (forme, col, maille, rayures, details), couleur proche ou non, meme type de vetement ou non, ' +
+      'et memeModele = true SEULEMENT si c\'est exactement le meme modele (memes couleurs, motifs, rayures, col, maille, logos).'}};
+}
+// notes visuelles -> res (meme ordre que cands) ; rend {indice de res: memeModele} pour la confirmation de l'original
+function appliquerVisuel_(res, prep, json) {
+  var memes = {}, vu = 0;
+  ((json || {}).notes || []).forEach(function (n) {
+    var i = n && prep.vus[n.i], o = res[i];
     if (!o || n.similarite == null) return;
     vu++;
+    memes[i] = n.memeModele === true;
     var sim = borne_(n.similarite, 0, 10);
     if (n.couleurProche === false) sim = Math.min(sim, 4);
     if (o.original) return; // l'original est confirme a part
+    if (!o.garder) return;  // deja ecarte par le classement
     o.similarite = sim;
     o.simVisuelle = true;
     if (n.memeType === false) { o.garder = false; o.horsSujet = 'type'; }
   });
-  chrono_('photos', t);
-  DIAG_.push({photosComparees: vu + '/' + a.length});
+  DIAG_.push({photosComparees: vu + '/' + prep.vus.length});
+  return memes;
 }
-function confirmerOriginaux_(res) {
+function comparerPhotos_(res) { // seul (banc) : preparation + appel + application
+  var prep = preparerVisuel_(res);
+  if (!prep) return {};
+  var r = appelsIA_([prep.appel])[0];
+  return r.erreur ? {} : appliquerVisuel_(res, prep, r.json);
+}
+function confirmerOriginaux_(res, memes) {
   var ref = photoRef_();
   if (!ref) return; // recherche sans photo : rien a comparer
   var a = res.filter(function (o) { return o.original && !o.exact; });
   if (!a.length) return;
   var t = Date.now(), imgs = [], vus = [], ok = {};
-  var avecImage = a.filter(function (o) { return urlPropre_(o.image); }).slice(0, 4);
-  var reps = [];
-  try {
-    reps = UrlFetchApp.fetchAll(avecImage.map(function (o) { return {url: o.image, muteHttpExceptions: true, followRedirects: true, headers: {'User-Agent': UA_BUREAU}}; }));
-  } catch (e) { reps = []; }
-  reps.forEach(function (r, k) {
-    try {
-      var b = r.getResponseCode() === 200 ? r.getBlob() : null, type = b ? String(b.getContentType() || '') : '';
-      if (!b || !/^image\/(jpeg|png|webp)$/.test(type)) return;
-      var bytes = b.getBytes();
-      if (!bytes.length || bytes.length > 3000000) return;
-      vus.push(avecImage[k]);
-      imgs.push({data: Utilities.base64Encode(bytes), type: type});
-    } catch (e) {}
+  memes = memes || {};
+  a.forEach(function (o) { if (memes[res.indexOf(o)] === true) ok[res.indexOf(o)] = true; });
+  // deja jugees avec les autres photos : pas de 2e appel
+  var avecImage = a.filter(function (o) { return urlPropre_(o.image) && memes[res.indexOf(o)] === undefined; }).slice(0, 4);
+  imagesBase64_(avecImage.map(function (o) { return o.image; })).forEach(function (im, k) {
+    if (im) { vus.push(avecImage[k]); imgs.push(im); }
   });
   if (imgs.length) {
     try {
@@ -1351,14 +1355,17 @@ function classer_(produit, recolte, db) {
   }).join('\n');
   var tc = Date.now();
   var r;
-  try {
-    r = appelIA_({modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
+  var prepV = preparerVisuel_(cands), appels = [{modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
       texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + liste +
-        '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'});
-  } catch (e) { // 02/12 : IA surchargee -> articles gardes non notes, plutot qu'une recherche en echec
-    console.log('[sosie] classement IA en echec : ' + e.message);
-    r = {json: {}, modele: 'aucun (' + String(e.message).slice(0, 80) + ')'};
+        '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'}];
+  if (prepV) appels.push(prepV.appel);
+  var sorties = appelsIA_(appels);
+  r = sorties[0];
+  if (r.erreur) { // 02/12 : IA surchargee -> articles gardes non notes, plutot qu'une recherche en echec
+    console.log('[sosie] classement IA en echec : ' + r.erreur.message);
+    r = {json: {}, modele: 'aucun (' + String(r.erreur.message).slice(0, 80) + ')'};
   }
+  var visuel = prepV && sorties[1] && !sorties[1].erreur ? sorties[1].json : null;
   chrono_('classement', tc);
   var notes = {};
   ((r.json || {}).resultats || []).forEach(function (x) { if (x && x.i >= 0 && x.i < cands.length) notes[x.i] = x; });
@@ -1398,8 +1405,8 @@ function classer_(produit, recolte, db) {
     return o;
   });
 
-  comparerPhotos_(res);
-  confirmerOriginaux_(res);
+  var memes = visuel ? appliquerVisuel_(res, prepV, visuel) : {};
+  confirmerOriginaux_(res, memes);
   res = sansDoublons_(res, produit);
   var luNote = nonNotes ? 'Le classement IA n\'a pas noté ' + nonNotes + ' article(s) sur ' + res.length + ' : gardés avec une ressemblance inconnue (5/10).' : '';
   DIAG_.push({classementIA: (r.modele || '') + ', ' + (res.length - nonNotes) + '/' + res.length + ' notes'});
@@ -1725,7 +1732,7 @@ function schemaGemini_(s) { // sans additionalProperties (pas toujours accepte)
   Object.keys(s).forEach(function (k) { if (k !== 'additionalProperties') o[k] = schemaGemini_(s[k]); });
   return o;
 }
-function requeteGemini_(cle, modele, q) {
+function reqGemini_(cle, modele, q) {
   var payload = {model: modele, input: q.entree, store: false};
   if (q.systeme) payload.system_instruction = q.systeme;
   if (q.outils) payload.tools = q.outils;
@@ -1733,16 +1740,19 @@ function requeteGemini_(cle, modele, q) {
   var gc = {max_output_tokens: q.max || 4000};
   if (/^gemini-3/.test(modele)) gc.thinking_level = q.reflexion || (/lite$/.test(modele) ? 'minimal' : 'low');
   payload.generation_config = gc;
-  var t0 = Date.now(), rep;
+  return {url: 'https://generativelanguage.googleapis.com/v1beta/interactions', method: 'post', contentType: 'application/json',
+    muteHttpExceptions: true, headers: {'x-goog-api-key': cle, 'Api-Revision': '2026-05-20'}, payload: JSON.stringify(payload)};
+}
+function requeteGemini_(cle, modele, q) {
+  var req = reqGemini_(cle, modele, q), t0 = Date.now(), rep;
   try {
-    rep = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      headers: {'x-goog-api-key': cle, 'Api-Revision': '2026-05-20'},
-      payload: JSON.stringify(payload)
-    });
+    rep = UrlFetchApp.fetch(req.url, req);
   } catch (err) {
     return {code: 0, corps: {}, brut: '', ms: Date.now() - t0, msg: String(err.message || err).slice(0, 160)};
   }
+  return lireRepGemini_(rep, t0);
+}
+function lireRepGemini_(rep, t0) {
   var brut = rep.getContentText() || '', corps = {};
   try { corps = JSON.parse(brut || '{}'); } catch (e) {}
   if (Array.isArray(corps)) corps = corps[0] || {};
@@ -1750,13 +1760,51 @@ function requeteGemini_(cle, modele, q) {
     msg: corps.error && corps.error.message ? String(corps.error.message).slice(0, 160) : ''};
 }
 // o : {modeles, systeme, texte, image:{data,type}, outils, schema, max}
-function appelIA_(o) {
-  var cle = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
-  if (!cle) throw new Error('IA non configuree (cle GEMINI_API_KEY absente du script)');
+function entreeIA_(o) {
   var entree = [];
   if (o.image) entree.push({type: 'image', data: o.image.data, mime_type: o.image.type});
   (o.images || []).forEach(function (im) { entree.push({type: 'image', data: im.data, mime_type: im.type}); });
   entree.push({type: 'text', text: o.texte});
+  return entree;
+}
+function sortieIA_(o, m, corps) {
+  var t = texteGemini_(corps);
+  if (!t) return null;
+  var out = {texte: t, modele: m, citations: citations_(corps)};
+  if (o.schema) {
+    try { out.json = JSON.parse(t); } catch (e) { out.json = jsonLibre_(t); }
+    if (!out.json) return null;
+  }
+  return out;
+}
+// 03/12 (temps de reponse) : plusieurs appels IA EN MEME TEMPS (1er modele de chacun) ; un appel en echec
+// repart seul par appelIA_ (modeles suivants, nouvel essai). Rend, pour chacun, la sortie ou {erreur}.
+function appelsIA_(liste) {
+  var cle = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!cle) return liste.map(function () { return {erreur: new Error('IA non configuree')}; });
+  var t0 = Date.now(), reps = [];
+  try {
+    reps = UrlFetchApp.fetchAll(liste.map(function (o) {
+      var req = reqGemini_(cle, o.modeles[0], {entree: entreeIA_(o), systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max, reflexion: o.reflexion});
+      req.url = req.url; return req;
+    }));
+  } catch (e) { reps = []; }
+  return liste.map(function (o, k) {
+    try {
+      if (reps[k]) {
+        var r = lireRepGemini_(reps[k], t0);
+        console.log('[sosie] gemini ' + o.modeles[0] + ' HTTP ' + r.code + ' en ' + r.ms + ' ms (parallele)');
+        var out = r.code === 200 ? sortieIA_(o, o.modeles[0], r.corps) : null;
+        if (out) return out;
+      }
+    } catch (e) {}
+    try { return appelIA_(o); } catch (e2) { return {erreur: e2}; }
+  });
+}
+function appelIA_(o) {
+  var cle = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!cle) throw new Error('IA non configuree (cle GEMINI_API_KEY absente du script)');
+  var entree = entreeIA_(o);
   var trace = [], quota = 0, sature = 0;
   for (var tour = 0; tour < 2; tour++) {
     if (tour) Utilities.sleep(2000);

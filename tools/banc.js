@@ -1013,6 +1013,24 @@ test("photos comparees : autre couleur -> 4 au plus, autre type -> ecarte", () =
   assert.strictEqual(res[2].garder, false);
 });
 
+test("temps de reponse : classement et comparaison des photos envoyes en meme temps", () => {
+  const base = routeurBase();
+  const w = monde((url, p, o) => {
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
+      {title: "Pull cricket blanc", link: "https://www.careofcarl.fr/fp", source: "Care of Carl", thumbnail: "https://x.fr/vignette1.jpg"}]}];
+    if (/vignette/.test(url)) return [200, {image: "image/jpeg"}];
+    if (url.indexOf("generativelanguage") >= 0 && /couleurProche/.test(JSON.stringify(p))) return gem(JSON.stringify({notes: [{i: 0, similarite: 3, couleurProche: false, memeType: true, memeModele: false}]}));
+    return base(url, p, o);
+  });
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo]}).result;
+  assert.ok(!rec.error, JSON.stringify(rec).slice(0, 200));
+  const lotIA = w.lots.find(l => l.filter(u => /generativelanguage/.test(u)).length === 2);
+  assert.ok(lotIA, "2 appels Gemini dans le meme lot");
+  const fp = rec.resultats.find(r => /careofcarl/.test(r.url));
+  assert.ok(fp && fp.similarite <= 3, "note visuelle appliquee : " + (fp && fp.similarite));
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {
