@@ -994,6 +994,25 @@ test("Lens vide : un 2e essai sans cache", () => {
   assert.ok(/Google Lens n'a rien renvoy/.test(r2.error || ""), JSON.stringify(r2).slice(0, 200));
 });
 
+test("photos comparees : autre couleur -> 4 au plus, autre type -> ecarte", () => {
+  const w = monde((url, p) => {
+    if (/vignette/.test(url)) return [200, {image: "image/jpeg"}];
+    if (url.indexOf("generativelanguage") >= 0) return gem(JSON.stringify({notes: [
+      {i: 0, similarite: 7, couleurProche: false, memeType: true}, {i: 1, similarite: 8, couleurProche: true, memeType: true},
+      {i: 2, similarite: 2, couleurProche: true, memeType: false}]}));
+    return [404, ""];
+  });
+  w.ctx.PHOTO_REF_ = {data: "eA==", type: "image/jpeg"};
+  const res = [
+    {titre: "Pull torsade homme (marron)", url: "https://laredoute.fr/1", image: "https://x.fr/vignette1.jpg", garder: true, similarite: 6},
+    {titre: "Pull cricket blanc", url: "https://y.fr/2", image: "https://x.fr/vignette2.jpg", garder: true, similarite: 5},
+    {titre: "Pantalon", url: "https://z.fr/3", image: "https://x.fr/vignette3.jpg", garder: true, similarite: 4},
+    {titre: "Sans photo", url: "https://z.fr/4", image: "", garder: true, similarite: 6}];
+  w.ctx.comparerPhotos_(res);
+  assert.strictEqual(res.map(r => r.similarite).join(), "4,8,2,6");
+  assert.strictEqual(res[2].garder, false);
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {

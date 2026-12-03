@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 sans lens pas de resultat';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 photos comparees';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1124,9 +1124,69 @@ var SCHEMA_MEMES = {type: 'object', properties: {memes: {type: 'array', items: {
   i: {type: 'integer', description: 'Numero du candidat'},
   meme: {type: 'boolean', description: 'true seulement si c\'est exactement le meme modele que la reference'}}, required: ['i', 'meme']}}},
   required: ['memes']};
+// 03/12 : un pull torsade MARRON (« Pull torsade homme », La Redoute) note « assez proche » d'un pull blanc : le
+// classement ne voit que les titres. Les vignettes des articles gardes sont comparees a la photo du user par
+// Gemini (un appel, VISUEL_MAX images) : ressemblance visuelle ; autre couleur -> 4 au plus ; autre type -> ecarte.
+var VISUEL_MAX = 20;
+var SCHEMA_VISUEL = {type: 'object', properties: {notes: {type: 'array', items: {type: 'object', properties: {
+  i: {type: 'integer', description: 'Numero du candidat'},
+  similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle avec la reference (forme, col, maille, details, couleurs)'},
+  couleurProche: {type: 'boolean', description: 'false si la couleur dominante est nettement differente (marron ou noir pour un blanc casse)'},
+  memeType: {type: 'boolean', description: 'false si ce n\'est pas le meme type de vetement (pantalon pour un pull...)'}},
+  required: ['i', 'similarite', 'couleurProche', 'memeType']}}}, required: ['notes']};
+function imagesBase64_(urls, maxOctets) {
+  var reps = [];
+  try {
+    reps = UrlFetchApp.fetchAll(urls.map(function (u) { return {url: u, muteHttpExceptions: true, followRedirects: true, headers: {'User-Agent': UA_BUREAU}}; }));
+  } catch (e) { return urls.map(function () { return null; }); }
+  return reps.map(function (r) {
+    try {
+      var b = r.getResponseCode() === 200 ? r.getBlob() : null, type = b ? String(b.getContentType() || '').split(';')[0] : '';
+      if (!b || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
+      var bytes = b.getBytes();
+      if (!bytes.length || bytes.length > (maxOctets || 3000000)) return null;
+      return {data: Utilities.base64Encode(bytes), type: type};
+    } catch (e) { return null; }
+  });
+}
+function photoRef_() {
+  try { return photoPropre_(PHOTO_REF_); } catch (e) { return null; }
+}
+function comparerPhotos_(res) {
+  var ref = photoRef_();
+  if (!ref) return;
+  var a = res.filter(function (o) { return o.garder && !o.exact && urlPropre_(o.image); })
+    .sort(function (x, y) { return y.similarite - x.similarite; }).slice(0, VISUEL_MAX);
+  if (!a.length) return;
+  var t = Date.now(), ims = imagesBase64_(a.map(function (o) { return o.image; }), 1500000), vus = [], imgs = [];
+  ims.forEach(function (im, k) { if (im) { vus.push(a[k]); imgs.push(im); } });
+  if (!imgs.length) return;
+  var notes = [];
+  try {
+    var r = appelIA_({modeles: GEMINI_MODELES, images: [ref].concat(imgs), schema: SCHEMA_VISUEL, max: 3000,
+      systeme: 'Tu compares des photos de vetements avec un oeil d\'acheteur mode exigeant.',
+      texte: 'Image 1 : le vetement de reference (s\'il y a une personne, regarde seulement ce vetement). Images suivantes : ' +
+        'les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. Note chaque candidat : ressemblance visuelle ' +
+        'avec la reference (forme, col, maille, rayures, details), couleur proche ou non, meme type de vetement ou non.'});
+    notes = (r.json || {}).notes || [];
+  } catch (e) { return; } // IA muette : on garde les notes du classement
+  var vu = 0;
+  notes.forEach(function (n) {
+    var o = n && vus[n.i];
+    if (!o || n.similarite == null) return;
+    vu++;
+    var sim = borne_(n.similarite, 0, 10);
+    if (n.couleurProche === false) sim = Math.min(sim, 4);
+    if (o.original) return; // l'original est confirme a part
+    o.similarite = sim;
+    o.simVisuelle = true;
+    if (n.memeType === false) { o.garder = false; o.horsSujet = 'type'; }
+  });
+  chrono_('photos', t);
+  DIAG_.push({photosComparees: vu + '/' + a.length});
+}
 function confirmerOriginaux_(res) {
-  var ref = null;
-  try { ref = photoPropre_(PHOTO_REF_); } catch (e) {}
+  var ref = photoRef_();
   if (!ref) return; // recherche sans photo : rien a comparer
   var a = res.filter(function (o) { return o.original && !o.exact; });
   if (!a.length) return;
@@ -1336,6 +1396,7 @@ function classer_(produit, recolte, db) {
     return o;
   });
 
+  comparerPhotos_(res);
   confirmerOriginaux_(res);
   res = sansDoublons_(res, produit);
   var luNote = nonNotes ? 'Le classement IA n\'a pas noté ' + nonNotes + ' article(s) sur ' + res.length + ' : gardés avec une ressemblance inconnue (5/10).' : '';
