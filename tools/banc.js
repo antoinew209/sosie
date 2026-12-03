@@ -1029,6 +1029,17 @@ test("Lens de secours SearchApi : SerpApi Lens vide ou sans quota", () => {
   assert.ok(/Google Lens n'a rien renvoy/.test(e3.error || ""));
 });
 
+test("verification : une adresse introuvable ne fait pas rouvrir les pages une par une", () => {
+  const w = monde(url => /introuvable/.test(url) ? "DNS" : [200, "<html>ok</html>"]);
+  const urls = ["https://a.fr/1", "https://b.fr/2", "https://introuvable.zz/3", "https://c.fr/4", "https://d.fr/5", "https://e.fr/6", "https://f.fr/7", "https://g.fr/8"];
+  const r = w.ctx.fetchTous_(urls);
+  assert.strictEqual(r.length, 8);
+  assert.strictEqual(r[2].code, -1);
+  assert.strictEqual(r[0].code, 200);
+  assert.strictEqual(r[7].code, 200);
+  assert.ok(w.lots.length <= 7, "lots : " + w.lots.length); // coupe en deux, pas 8 appels un par un
+});
+
 test("photos comparees : autre couleur -> 4 au plus, autre type -> ecarte", () => {
   const w = monde((url, p) => {
     if (/vignette/.test(url)) return [200, {image: "image/jpeg"}];

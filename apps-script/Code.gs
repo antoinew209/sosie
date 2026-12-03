@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 vitesse originaux';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 verif rapide';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1204,16 +1204,19 @@ function fetchTous_(urls, entetes) {
     var code = rep.getResponseCode();
     return {code: code, html: code < 400 ? String(rep.getContentText() || '').slice(0, 600000) : ''};
   };
-  try {
-    return UrlFetchApp.fetchAll(req).map(lit);
-  } catch (err) {
-    // une adresse introuvable fait echouer tout le lot : une par une
-    var t0 = Date.now();
-    return req.map(function (q) {
-      if (Date.now() - t0 > 40000) return null; // 03/12 : borne de temps (sinon la verification depassait la limite)
-      try { return lit(UrlFetchApp.fetch(q.url, q)); } catch (e2) { return {code: -1, html: ''}; }
-    });
-  }
+  // une adresse introuvable fait echouer tout le lot. 04/12 (lenteur) : avant, les pages repartaient une par une
+  // (jusqu'a 40 s) ; maintenant le lot est coupe en deux, chaque moitie en parallele, jusqu'a isoler l'adresse fautive
+  var t0 = Date.now();
+  var lot = function (qs) {
+    if (!qs.length) return [];
+    if (Date.now() - t0 > 40000) return qs.map(function () { return null; });
+    try { return UrlFetchApp.fetchAll(qs).map(lit); } catch (err) {
+      if (qs.length === 1) return [{code: -1, html: ''}];
+      var m = Math.ceil(qs.length / 2);
+      return lot(qs.slice(0, m)).concat(lot(qs.slice(m)));
+    }
+  };
+  return lot(req);
 }
 
 // 03/12 : une meme photo reprise par 9 sites donnait 9 tuiles « original » identiques. Les pages a photo exacte
@@ -1447,7 +1450,8 @@ function verifierRecherche_(id) {
     rec.aVerifier = 0;
   }
   rec.chrono = rec.chrono || {};
-  rec.chrono.prix = Date.now() - t;
+  rec.chrono.prix = (rec.chrono.prix || 0) + Date.now() - t;
+  chrono_('verifLot', t);
   avecDb_(function (d) { d.recherches = d.recherches.map(function (x) { return x.id === id ? rec : x; }); });
   return rec;
 }
