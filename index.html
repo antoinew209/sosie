@@ -45,7 +45,7 @@
   textarea,input[type=text],input[type=number],select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--border);
     border-radius:12px;background:var(--field);color:var(--text);}
   textarea{min-height:64px;resize:vertical;}
-  #entree{min-height:124px;} /* consigne sur 4 lignes sans coupure (iPhone) */
+
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
   .row > *{min-width:0;}
   button{font:inherit;cursor:pointer;color:inherit;}
@@ -451,6 +451,7 @@ function onglet(nom) {
   document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === nom); });
   window.scrollTo(0, 0);
   setTimeout(recalerNav, 30); // 03/12 : barre du bas recalée sur chaque onglet (iPhone)
+  if (nom === 'chercher') setTimeout(ajusterEntree, 30);
   if (nom === 'favoris') rendreFavoris();
   if (nom === 'reglages' && ETAT && ETAT.veille && !ETAT.veille.vue) {
     appel('veilleVue').then(majEtat).catch(function () {});
@@ -464,6 +465,23 @@ function recalerNav() {
   if (!n) return;
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
 }
+// 03/12 : zone de saisie juste assez haute pour sa consigne entière (sans marge), quelle que soit la largeur
+function ajusterEntree() {
+  try {
+    var t = $('entree');
+    if (!t || !t.offsetWidth) return;
+    var c = t.cloneNode();
+    c.removeAttribute('id');
+    c.value = t.placeholder;
+    c.style.cssText = 'position:absolute;visibility:hidden;width:' + t.offsetWidth + 'px;height:0;min-height:0;';
+    t.parentNode.appendChild(c);
+    var h = c.scrollHeight + (t.offsetHeight - t.clientHeight); // + bordures
+    c.remove();
+    t.style.minHeight = h + 'px';
+  } catch (e) {}
+}
+ajusterEntree();
+window.addEventListener('resize', function () { setTimeout(ajusterEntree, 100); });
 recalerNav();
 // 03/12 : dans le cas fautif, 100lvh vaut aussi 844 : la page courte reste sous 912 et iOS garde la fenêtre courte.
 // Hauteur mini = hauteur RÉELLE de l'écran (912) + 1 px, comme les onglets longs (Historique, Réglages) qui marchent.
