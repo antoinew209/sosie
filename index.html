@@ -163,6 +163,7 @@
   .feuille .lignes li{padding:3px 0;}
   .feuille .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;}
   .feuille .actions .primary{grid-column:1 / -1;}
+  .feuille .actions .lien-google{grid-column:1 / -1;text-align:center;padding:4px 0;}
   .affiner label{display:block;margin-bottom:8px;}
   .ligne-affiner{display:flex;gap:8px;margin-bottom:6px;}
   .ligne-affiner input{flex:1;min-width:0;}
@@ -1027,7 +1028,9 @@ function lienGoogle(r) {
 }
 function lienLibelle(r) {
   var h = hote(r.url);
-  return /(^|\.)google\./.test(h) ? 'Voir les boutiques' : 'Voir sur ' + (r.marchand || h);
+  // 03/12 : Lens donne parfois le titre de l'article comme marchand -> « Voir sur Chaussettes mi-mollet… »
+  var m = String(r.marchand || '').trim();
+  return /(^|\.)google\./.test(h) ? 'Voir les boutiques' : 'Voir sur ' + (m && m.length <= 24 && m !== r.titre ? m : h);
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,11 +1282,10 @@ function ouvrirFiche(r) {
       (r.pour ? '<p class="muted small" style="margin:8px 0 0;">Dupe de : ' + esc(r.pour) + '</p>' : '') +
       '<div class="actions">' +
         (url ? '<a class="primary" style="display:block;text-align:center;text-decoration:none;padding:14px;border-radius:12px;background:var(--accent);color:var(--accent-txt);font-weight:700;" href="' +
-          esc(url) + '" target="_blank" rel="noopener">' + esc(lienLibelle(r)) + '</a>' +
-          '<a class="small" style="display:block;text-align:center;margin:-2px 0 4px;" href="' + esc(lienGoogle(r)) +
-          '" target="_blank" rel="noopener">Site bloqué ? Y aller via Google</a>' : '') +
+          esc(url) + '" target="_blank" rel="noopener">' + esc(lienLibelle(r)) + '</a>' : '') +
         '<button class="secondary" id="fiche-coeur">' + (estFavori(r) ? '❤️ Retirer' : '🤍 Coup de cœur') + '</button>' +
         '<button class="secondary" id="fiche-envoyer">📤 Envoyer</button>' +
+        (url ? '<a class="small lien-google" href="' + esc(lienGoogle(r)) + '" target="_blank" rel="noopener">Site bloqué ? Y aller via Google</a>' : '') +
       '</div>' +
     '</div>';
   $('feuille-fond').hidden = false;
