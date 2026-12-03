@@ -458,7 +458,19 @@ function recalerNav() {
   var n = document.querySelector('nav');
   if (!n) return;
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
+  // 03/12 : en app installée (écran d'accueil), iOS réduit parfois la hauteur de la fenêtre de la zone du bas de
+  // l'écran : « bottom:0 » laisse alors une bande vide sous la barre. On mesure cette bande et on y descend la barre.
+  var trou = 0;
+  if (window.navigator.standalone) {
+    var portrait = window.innerHeight > window.innerWidth;
+    var plein = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
+    trou = Math.round(plein - window.innerHeight);
+    if (trou < 0 || trou > 60) trou = 0; // clavier ouvert ou mesure douteuse : on ne touche à rien
+  }
+  n.style.bottom = trou ? -trou + 'px' : '';
 }
+recalerNav();
+window.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(recalerNav, 50); });
 window.addEventListener('pageshow', recalerNav);
 window.addEventListener('focusout', function () { setTimeout(recalerNav, 300); });
