@@ -114,7 +114,7 @@
   .histo .info{flex:1;min-width:0;}
   .histo .t{font-size:0.95rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .x{border:none;background:none;color:var(--muted);font-size:1.15rem;width:44px;height:44px;flex:none;}
-  nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:6;}
+  nav{position:fixed;bottom:0;left:0;right:0;transform:translateZ(0);background:var(--card);border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:6;}
   nav button{flex:1;border:none;background:none;padding:9px 0 8px;font-size:0.76rem;color:var(--muted);position:relative;min-height:56px;}
   nav button svg{display:block;margin:0 auto 3px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
   nav button.on{color:var(--lien);font-weight:700;}
@@ -446,6 +446,17 @@ function onglet(nom) {
   }
 }
 document.querySelectorAll('nav button').forEach(function (b) { b.onclick = function () { onglet(b.dataset.tab); }; });
+// 03/12 : iPhone (Safari) laisse parfois la barre du bas au milieu de l'écran au retour dans l'app ou après le
+// clavier : on la recale (nouveau calcul de sa position) à chaque retour, fermeture du clavier ou défilement.
+function recalerNav() {
+  var n = document.querySelector('nav');
+  if (!n) return;
+  n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(recalerNav, 50); });
+window.addEventListener('pageshow', recalerNav);
+window.addEventListener('focusout', function () { setTimeout(recalerNav, 300); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 
 // ---------------------------------------------------------------------------
 // Saisie : coller un lien, photo (réduite à 1024 px), budget
