@@ -30,7 +30,9 @@
   /* 03/12 : en app installee, iOS (mesure : fenetre 844 px sur un ecran de 912) ne donne pas a la page les 68 px du bas.
      Rien ne peut s'y afficher ; cette bande prend la couleur du fond de html -> celle de la barre, qui parait aller en bas. */
   html{min-height:100%;background:var(--card);}
-  body{min-height:100vh;min-height:100dvh;margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
+  /* 03/12 : iPhone (app installee) ne donne tout l'ecran qu'a une page plus haute que lui (Historique, Reglages ok ;
+     Chercher, Coups de coeur trop courts -> barre trop haute) : la page fait toujours l'ecran + 1 px */
+  body{box-sizing:border-box;min-height:calc(100vh + 1px);min-height:calc(100lvh + 1px);margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
     padding-bottom:calc(70px + env(safe-area-inset-bottom,0px));-webkit-text-size-adjust:100%;}
   a{color:var(--lien);}
   header{position:sticky;top:0;background:#2b2340;color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;z-index:5;}
