@@ -1009,7 +1009,8 @@ function estFavori(r) { var id = favId(r); return FAVORIS.some(function (f) { re
 function tuile(r, i) {
   var img = urlSure(r.image), niv = luNiveau(r), nom = r.marque || r.marchand || hote(r.url) || '?';
   return '<div class="tuile' + (r.garder === false ? ' ecarte' : '') + '" data-i="' + i + '">' +
-    '<div class="photo">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+    // 03/12 : photo qui ne s'affiche pas -> la carte disparait des dupes (ressemblance invérifiable) ; gardée ailleurs
+    '<div class="photo">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="photoCassee(this)">' : '') +
       '<span class="lettre">' + esc(nom.charAt(0).toUpperCase()) + '</span>' +
       (niv === 3 ? '<span class="lu-mini">🇱🇺 En magasin</span>' : niv ? '<span class="lu-mini">🇱🇺 Livré</span>' : '') +
       (r.economie >= 1 ? '<span class="eco">−' + eurosRonds(r.economie) + '</span>' : '') +
@@ -1018,6 +1019,10 @@ function tuile(r, i) {
     '<div class="txt"><div class="marque">' + esc(nom) + '</div>' +
       '<div class="p">' + prixAff(r) + '</div>' +
       '<div class="s">' + (r.garder === false ? 'Écarté par l\'IA' : r.original ? '⭐ Modèle original' : libSim(r.similarite)) + (estOccasion(r) ? ' · ♻️' : '') + '</div></div></div>';
+}
+function photoCassee(im) {
+  var t = im.closest('.tuile'), g = im.closest('.grille');
+  if (t && g && g.dataset.g === 'resultats') t.remove(); else im.remove();
 }
 function grille(items, nom) {
   GRILLES[nom] = items;

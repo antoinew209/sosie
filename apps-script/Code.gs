@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 prix en euros';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 original vignette';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1198,10 +1198,16 @@ function appliquerVisuel_(res, prep, json) {
     var i = n && prep.vus[n.i], o = res[i];
     if (!o || n.similarite == null) return;
     vu++;
-    memes[i] = n.memeModele === true;
     var sim = borne_(n.similarite, 0, 10);
     if (n.couleurProche === false) sim = Math.min(sim, 4);
+    // 03/12 : le polo Izac de la page officielle (trouve par Lens) rejete : « exactement le meme modele » est trop dur
+    // a juger sur une petite vignette (packshot contre photo portee). Confirme aussi par une forte ressemblance,
+    // un peu moins forte sur le site meme de la marque.
+    var siteMarque = memeMarque_(o.marque, hote_(o.url).replace(/^www\./, '').split('.')[0]);
+    memes[i] = n.memeModele === true || sim >= 8 || (siteMarque && sim >= 7);
     if (o.original) return; // l'original est confirme a part
+    // annonce de la marque cachee sur son titre (Vestiaire « Polo IZAC Bleu ») mais tres ressemblante en photo : revient
+    if (o.horsSujet === 'marque' && sim >= 8) { o.garder = true; delete o.horsSujet; }
     if (!o.garder) return;  // deja ecarte par le classement
     o.similarite = sim;
     o.simVisuelle = true;

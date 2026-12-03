@@ -1047,6 +1047,20 @@ test("prix en dollars (page vue depuis les Etats-Unis) : relue en euros, sinon l
   assert.strictEqual(c[1].prix + " " + c[1].devise, "49 EUR");
 });
 
+test("vignette : original confirme par forte ressemblance, annonce de la marque reprise", () => {
+  const {ctx} = monde(routeurBase());
+  const res = [
+    {titre: "Polo manches longues col boutonne marine", marque: "Izac", url: "https://izac.fr/products/polo", original: true, garder: true, similarite: 10},
+    {titre: "Polo IZAC Bleu", marque: "Izac", url: "https://fr.vestiairecollective.com/p-1.shtml", garder: false, horsSujet: "marque", similarite: 7},
+    {titre: "Polo rouge", marque: "X", url: "https://x.fr/p/1", original: true, garder: true, similarite: 10}];
+  const memes = ctx.appliquerVisuel_(res, {vus: [0, 1, 2]}, {notes: [
+    {i: 0, similarite: 7, couleurProche: true, memeType: true, memeModele: false},
+    {i: 1, similarite: 9, couleurProche: true, memeType: true, memeModele: false},
+    {i: 2, similarite: 9, couleurProche: false, memeType: true, memeModele: false}]});
+  assert.strictEqual([0, 1, 2].map(i => memes[i] ? 1 : 0).join(""), "110");
+  assert.strictEqual(res[1].garder, true);
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {
