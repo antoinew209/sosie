@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 recherche en arriere-plan';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 zalando veepee';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -602,6 +602,8 @@ function chercher_(produit, photo, db, entiere) {
       {
         // 03/12 : la 2e requete passe par la recherche d'images Brave : des fiches avec photo (les pages web en ont peu)
         qb.push({q: rq2 || produit.requete, images: true});
+        // 03/12 (demande du user) : Zalando, Zalando Prive et Veepee (operateur OR de Brave : une seule requete)
+        if (produit.requete) qb.push({q: produit.requete + ' (site:zalando.fr OR site:zalando-prive.fr OR site:veepee.fr)'});
         // 03/12 : marque entre guillemets (« Golf le Fleur » sans guillemets ramenait des pulls de golf Decathlon)
         if (id && !dejaLa) qb.push({q: '"' + id.marque + '" ' + paramsMarque_(produit, id, pays).q.slice(id.marque.length).trim(), marque: true});
         // 03/12 : l'original d'occasion (le user attendait l'annonce eBay) : marque + type d'article sur eBay,
@@ -1055,7 +1057,7 @@ function mauvaisGenre_(c, produit) {
 var TITRE_LISTE = /\b(page \d+|collections?|nouvelle collection|outlet|braderie|soldes|selection|boutique de mode|tous les|toutes les|pulls|polos|chemises|robes|pantalons|vestes|manteaux|jupes|sweats|cardigans|blousons|t shirts|tee shirts|chemisiers|tops)\b/;
 var URL_LISTE = /\/(collections?|categor(y|ies|ie)|c|rayon|catalogue|shop-by)\/[^\/?]*\/?(\?|$)/i;
 // 03/12 : pages de resultats des places de marche (eBay « Golf wang dans t-shirts pour homme » sortait « original »)
-var URL_MARCHE_LISTE = /\/\/([a-z]+\.)?ebay\.[a-z.]+\/(b|sch|str|e)\/|\/\/([a-z]+\.)?vinted\.[a-z.]+\/(catalog|brand|member)|\/\/([a-z]+\.)?amazon\.[a-z.]+\/(s|stores)([\/?]|$)|\/\/([a-z]+\.)?vestiairecollective\.[a-z.]+\/(?![^?#]*\.shtml)/i;
+var URL_MARCHE_LISTE = /\/\/([a-z]+\.)?ebay\.[a-z.]+\/(b|sch|str|e)\/|\/\/([a-z]+\.)?vinted\.[a-z.]+\/(catalog|brand|member)|\/\/([a-z]+\.)?amazon\.[a-z.]+\/(s|stores)([\/?]|$)|\/\/([a-z]+\.)?vestiairecollective\.[a-z.]+\/(?![^?#]*\.shtml)|\/\/(www\.)?zalando\.[a-z.]+\/(?![^?#]*\.html)/i;
 function pageCategorie_(c) {
   if (!c.exact && URL_MARCHE_LISTE.test(String(c.url || ''))) return true;
   if (c.origine !== 'brave' || c.prix > 0 || c.exact) return false; // Shopping et Lens : fiches produit

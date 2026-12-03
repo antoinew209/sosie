@@ -658,7 +658,8 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
   const rec = w.ctx.handle({key: "k", fn: "trouver", args: [p, null]}).result;
   const appelsB = w.appels.filter(a => /api\.search\.brave\.com/.test(a.url));
   assert.ok(appelsB.every(a => /homme/.test(decodeURIComponent(a.url))), "genre ajoute aux requetes Brave");
-  assert.strictEqual(appelsB.length, 2, "SerpApi vide : requete + requete2");
+  assert.strictEqual(appelsB.length, 3, "SerpApi vide : requete + requete2 (images) + Zalando/Veepee");
+  assert.ok(/site:zalando\.fr OR site:zalando-prive\.fr OR site:veepee\.fr/.test(decodeURIComponent(appelsB[2].url)), "Zalando, Zalando Prive, Veepee");
   assert.ok(!w.appels.some(a => /serpapi\.com\/search/.test(a.url)), "aucun appel SerpApi payant");
   const b = rec.resultats.find(r => /boutique\.fr/.test(r.url));
   assert.ok(b && b.titre === "Ballerines homme cuir verni" && b.origine === "brave" && b.image, JSON.stringify(b));
@@ -668,15 +669,15 @@ test("Brave : relais quand SerpApi est vide (2 requetes), complement sinon (1), 
   assert.ok(moc && moc.image === "https://img/m.jpg", "photo completee par la recherche d'images " + JSON.stringify(moc));
   assert.ok(der && der.image === "https://img/d.jpg", "fiche trouvee par images");
   const cle = Object.keys(w.props).find(k => /^BRAVE_N_/.test(k));
-  assert.strictEqual(w.props[cle], "2");
+  assert.strictEqual(w.props[cle], "3");
   w.props[cle] = String(w.ctx.BRAVE_MOIS_MAX);
   const r2 = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, p, {requete: "autre jean"}), null]}).result;
-  assert.strictEqual(w.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 2, "plafond : plus d'appel");
+  assert.strictEqual(w.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 3, "plafond : plus d'appel");
   assert.ok(r2.notes.some(n => /plafond mensuel/.test(n)), r2.notes.join(" | "));
   const w2 = monde(routeurBase());
   w2.props.BRAVE_API_KEY = "b";
   w2.ctx.handle({key: "k", fn: "trouver", args: [p, null]});
-  assert.strictEqual(w2.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 2, "SerpApi ok : Brave fait la 2e requete (images) a la place de Shopping 2");
+  assert.strictEqual(w2.appels.filter(a => /api\.search\.brave\.com/.test(a.url)).length, 3, "SerpApi ok : Brave fait la 2e requete (images) a la place de Shopping 2, + Zalando/Veepee");
   assert.strictEqual(w2.appels.filter(a => /serpapi\.com\/search/.test(a.url)).length, 2, "photo : Lens + Shopping = 2 credits");
 });
 
