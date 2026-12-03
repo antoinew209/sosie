@@ -1023,10 +1023,12 @@ test("temps de reponse : classement et comparaison des photos envoyes en meme te
     return base(url, p, o);
   });
   const photo = {data: "eA==", type: "image/jpeg"};
+  w.ctx.CLASSEMENT_LOT = 1; // classement coupe en morceaux d'un candidat
   const rec = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo]}).result;
   assert.ok(!rec.error, JSON.stringify(rec).slice(0, 200));
-  const lotIA = w.lots.find(l => l.filter(u => /generativelanguage/.test(u)).length === 2);
-  assert.ok(lotIA, "2 appels Gemini dans le meme lot");
+  const lotIA = w.lots.find(l => l.filter(u => /generativelanguage/.test(u)).length === rec.resultats.length + 1);
+  assert.ok(lotIA, "classement (1 appel par candidat) + photos dans le meme lot");
+  assert.ok(rec.resultats.filter(r => r.similarite != null && !r.nonNote).length === rec.resultats.length, "tous notes");
   const fp = rec.resultats.find(r => /careofcarl/.test(r.url));
   assert.ok(fp && fp.similarite <= 3, "note visuelle appliquee : " + (fp && fp.similarite));
 });

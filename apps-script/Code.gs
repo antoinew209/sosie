@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 europe euros';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 classement en morceaux';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1163,6 +1163,7 @@ var SCHEMA_MEMES = {type: 'object', properties: {memes: {type: 'array', items: {
 // classement ne voit que les titres. Les vignettes des articles gardes sont comparees a la photo du user par
 // Gemini (un appel, VISUEL_MAX images) : ressemblance visuelle ; autre couleur -> 4 au plus ; autre type -> ecarte.
 var VISUEL_MAX = 20;
+var CLASSEMENT_LOT = 16;                // candidats par appel de classement (appels en parallele)
 var SCHEMA_VISUEL = {type: 'object', properties: {notes: {type: 'array', items: {type: 'object', properties: {
   i: {type: 'integer', description: 'Numero du candidat'},
   similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle avec la reference (forme, col, maille, details, couleurs)'},
@@ -1387,24 +1388,40 @@ function classer_(produit, recolte, db) {
     journalRecherche_(vide);
     return vide;
   }
-  var liste = cands.map(function (c, i) {
-    return i + '. ' + c.titre + ' | site: ' + (c.marchand || hote_(c.url)) + ' | prix: ' + (c.prix ? c.prix + ' ' + c.devise : 'inconnu') +
+  var lignes = cands.map(function (c, i) {
+    return (i % CLASSEMENT_LOT) + '. ' + c.titre + ' | site: ' + (c.marchand || hote_(c.url)) + ' | prix: ' + (c.prix ? c.prix + ' ' + c.devise : 'inconnu') +
       (c.composition ? ' | composition: ' + c.composition : '') + (c.note ? ' | ' + c.note : '') +
       (c.raisonIa ? ' | ' + c.raisonIa : '') + (c.exact ? ' | cette page montre EXACTEMENT la meme photo que la reference' : '');
-  }).join('\n');
+  });
   var tc = Date.now();
   var r;
-  var prepV = preparerVisuel_(cands), appels = [{modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 8000,
-      texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + liste +
-        '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'}];
+  // 03/12 (temps de reponse, 12 s) : le classement est coupe en morceaux de CLASSEMENT_LOT candidats, envoyes en
+  // meme temps (la duree vient surtout du texte rendu par l'IA) ; numeros locaux a chaque morceau, decales a la fusion
+  var morceaux = [];
+  for (var m0 = 0; m0 < lignes.length; m0 += CLASSEMENT_LOT) morceaux.push(lignes.slice(m0, m0 + CLASSEMENT_LOT).join('\n'));
+  var appels = morceaux.map(function (txt) {
+    return {modeles: GEMINI_MODELES, systeme: SYS_CLASSEMENT, schema: SCHEMA_CLASSEMENT, max: 6000,
+      texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + txt +
+        '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'};
+  });
+  var prepV = preparerVisuel_(cands);
   if (prepV) appels.push(prepV.appel);
-  var sorties = appelsIA_(appels);
-  r = sorties[0];
-  if (r.erreur) { // 02/12 : IA surchargee -> articles gardes non notes, plutot qu'une recherche en echec
-    console.log('[sosie] classement IA en echec : ' + r.erreur.message);
-    r = {json: {}, modele: 'aucun (' + String(r.erreur.message).slice(0, 80) + ')'};
+  var sorties = appelsIA_(appels), echecs = [];
+  r = {json: {resultats: [], conseil: ''}, modele: ''};
+  morceaux.forEach(function (x, k) {
+    var o = sorties[k];
+    if (o.erreur) { echecs.push(o.erreur.message); return; } // 02/12 : IA surchargee -> articles gardes non notes
+    r.json.resultats = r.json.resultats.concat(((o.json || {}).resultats || []).filter(function (x) {
+      return x && x.i >= 0 && x.i < CLASSEMENT_LOT;
+    }).map(function (x) { x.i += k * CLASSEMENT_LOT; return x; }));
+    if (!r.json.conseil) r.json.conseil = (o.json || {}).conseil || '';
+    r.modele = r.modele || o.modele;
+  });
+  if (echecs.length) {
+    console.log('[sosie] classement IA en echec : ' + echecs[0]);
+    if (!r.modele) r.modele = 'aucun (' + String(echecs[0]).slice(0, 80) + ')';
   }
-  var visuel = prepV && sorties[1] && !sorties[1].erreur ? sorties[1].json : null;
+  var visuel = prepV && sorties[morceaux.length] && !sorties[morceaux.length].erreur ? sorties[morceaux.length].json : null;
   chrono_('classement', tc);
   var notes = {};
   ((r.json || {}).resultats || []).forEach(function (x) { if (x && x.i >= 0 && x.i < cands.length) notes[x.i] = x; });
