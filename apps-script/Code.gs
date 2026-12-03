@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 lens 2e essai';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 sans lens pas de resultat';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -524,6 +524,8 @@ function chercher_(produit, photo, db, entiere) {
         var ll = rl.erreur ? [] : lireLens_(rl.o);
         cands = cands.concat(ll);
         sources.push('Google Lens 2e essai (' + ll.length + ')');
+        // 03/12 (demande du user) : sans Lens les resultats sont mauvais -> pas de resultat du tout, a relancer
+        if (!ll.length) throw new Error('Google Lens n\'a rien renvoyé pour cette photo (raté passager de Google). Relance la recherche dans une minute.');
       }
     }
     // 3. Gemini : marque probable et nom courant de l'article, d'apres les pages a photo exacte (03/12)

@@ -988,6 +988,10 @@ test("Lens vide : un 2e essai sans cache", () => {
   const rec = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, photo]}).result;
   assert.strictEqual(nLens, 2);
   assert.ok(rec.sources.some(s => /Lens 2e essai \(1\)/.test(s)), rec.sources.join(" ; "));
+  // 2 fois vide : pas de resultat (demande du user), erreur claire
+  const w2 = monde((url, p, o) => url.indexOf("engine=google_lens") >= 0 ? [200, {error: "Google Lens hasn't returned any results for this query."}] : base(url, p, o));
+  const r2 = w2.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, photo]});
+  assert.ok(/Google Lens n'a rien renvoy/.test(r2.error || ""), JSON.stringify(r2).slice(0, 200));
 });
 
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
