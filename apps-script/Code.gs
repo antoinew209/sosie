@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 lens secours';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 vitesse originaux';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -46,7 +46,7 @@ var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
 // Gemini 3.x : gratuits, sans recherche Google. Le plus rapide d'abord, les autres en secours.
 var GEMINI_MODELES = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
 var DEBUT_ = Date.now();                // debut de l'execution (globales relues a chaque appel)
-var IA_REESSAI_MAX_MS = 90000;          // pas de 2e tournee de modeles apres 90 s d'execution
+var IA_REESSAI_MAX_MS = 60000;          // pas de 2e tournee de modeles apres 60 s d'execution (03/12 : lenteur)
 // Recherche Google par Gemini : aucun modele gratuit sur cette cle (01/12/2026, voir en-tete). La
 // veille place ici un modele Gemini 3 (propriete RECHERCHE_G3) le jour ou Google l'ouvre.
 var LU_MAPS_MAX = 3;                   // enseignes inconnues verifiees sur Google Maps par recherche
@@ -1290,11 +1290,19 @@ function photoRef_() {
 }
 // 03/12 (temps de reponse) : preparee AVANT le classement (candidats dans l'ordre de la recolte, sauf photos
 // exactes) et envoyee en meme temps que lui ; memeModele sert aussi a confirmer l'original (plus d'appel a part)
-function preparerVisuel_(cands) {
+function preparerVisuel_(cands, produit) {
   var ref = photoRef_();
   if (!ref) return null;
-  var idx = [];
-  cands.forEach(function (c, i) { if (!c.exact && urlPropre_(c.image) && idx.length < VISUEL_MAX) idx.push(i); });
+  // 03/12 (lenteur : 2e appel « originaux » de 18 a 93 s apres le classement) : les candidats de la marque passent
+  // en premier dans cette comparaison faite EN MEME TEMPS que le classement -> l'original est deja juge
+  var marque = produit ? produit.marque || produit.marqueProbable || '' : '';
+  var deMarque = function (c) {
+    return !!marque && (c.marqueCible || memeMarque_(marque, [c.titre, c.marque, c.marchand, hote_(c.url)].join(' ')));
+  };
+  var idx = [], ok = function (c) { return !c.exact && urlPropre_(c.image); };
+  cands.forEach(function (c, i) { if (ok(c) && deMarque(c) && idx.length < VISUEL_MAX) idx.push(i); });
+  cands.forEach(function (c, i) { if (ok(c) && !deMarque(c) && idx.length < VISUEL_MAX) idx.push(i); });
+  idx.sort(function (a, b) { return a - b; });
   if (!idx.length) return null;
   var t = Date.now(), ims = imagesBase64_(idx.map(function (i) { return cands[i].image; }), 1500000), vus = [], imgs = [];
   ims.forEach(function (im, k) { if (im) { vus.push(idx[k]); imgs.push(im); } });
@@ -1352,9 +1360,10 @@ function confirmerOriginaux_(res, memes) {
   imagesBase64_(avecImage.map(function (o) { return o.image; })).forEach(function (im, k) {
     if (im) { vus.push(avecImage[k]); imgs.push(im); }
   });
-  if (imgs.length) {
+  // 03/12 : rare desormais (deja juge avec les autres photos) ; jamais apres 2 min d'execution (93 s vus sur 3.6-flash)
+  if (imgs.length && Date.now() - DEBUT_ < 120000) {
     try {
-      var r = appelIA_({modeles: ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], images: [ref].concat(imgs), schema: SCHEMA_MEMES,
+      var r = appelIA_({modeles: GEMINI_MODELES, images: [ref].concat(imgs), schema: SCHEMA_MEMES,
         max: 400, systeme: 'Tu compares des photos de vetements avec attention.',
         texte: 'Image 1 : le vetement de reference. Images suivantes : les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. ' +
           'Pour chaque candidat, meme = true SEULEMENT si c\'est exactement le meme modele que la reference : memes couleurs, ' +
@@ -1504,7 +1513,7 @@ function classer_(produit, recolte, db) {
       texte: 'Article de reference :\n' + descProduit_(produit) + '\n\nCandidats :\n' + txt +
         '\n\nNote chaque candidat (un resultat par numero) et dis si son site livre au Luxembourg.'};
   });
-  var prepV = preparerVisuel_(cands);
+  var prepV = preparerVisuel_(cands, produit);
   if (prepV) appels.push(prepV.appel);
   var sorties = appelsIA_(appels), echecs = [];
   r = {json: {resultats: [], conseil: ''}, modele: ''};
