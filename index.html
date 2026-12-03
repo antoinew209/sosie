@@ -114,7 +114,7 @@
   .histo .info{flex:1;min-width:0;}
   .histo .t{font-size:0.95rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .x{border:none;background:none;color:var(--muted);font-size:1.15rem;width:44px;height:44px;flex:none;}
-  nav{position:fixed;bottom:0;left:0;right:0;transform:translateZ(0);background:var(--card);border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom,0px);z-index:6;}
+  nav{position:fixed;bottom:0;left:0;right:0;transform:translateZ(0);background:var(--card);border-top:1px solid var(--border);display:flex;padding-bottom:calc(env(safe-area-inset-bottom,0px) * 0.45);z-index:6;}
   nav button{flex:1;border:none;background:none;padding:9px 0 8px;font-size:0.76rem;color:var(--muted);position:relative;min-height:56px;}
   nav button svg{display:block;margin:0 auto 3px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
   nav button.on{color:var(--lien);font-weight:700;}
@@ -591,6 +591,7 @@ function chercherUn(entree, photo, visible, budget, entiere) {
   }).then(function (rec) {
     etape(2);
     clearInterval(mesure); clearTimeout(etape1);
+    if (rec.id && photo) vignetteLocale(rec.id, photo);
     if (!visible || visible()) $('resultat').innerHTML = '';
     rec.tempsApp = {lecture: rec.lectureMs || 0, recherche: Date.now() - t0 - (rec.lectureMs || 0)};
     if (budget > 0) { rec.produit.budget = budget; }
@@ -599,6 +600,22 @@ function chercherUn(entree, photo, visible, budget, entiere) {
     clearInterval(mesure); clearTimeout(etape1);
     DUREES.recherche = Date.now() - t0;
     throw e;
+  });
+}
+// 03/12 : la photo de départ, en petit, gardée sur l'appareil pour l'historique (pas sur le serveur : il reste léger)
+function vignetteLocale(id, photo) {
+  chargerImage('data:' + photo.type + ';base64,' + photo.data).then(function (img) {
+    if (!img) return;
+    var c = document.createElement('canvas'), k = 160 / Math.max(img.naturalWidth, img.naturalHeight);
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    var ids = [];
+    try { ids = JSON.parse(lsGet('so-vign') || '[]'); } catch (e) {}
+    ids = ids.filter(function (x) { return x !== id; }).concat([id]);
+    while (ids.length > 80) lsSet('so-vign-' + ids.shift(), '');
+    lsSet('so-vign-' + id, c.toDataURL('image/jpeg', 0.75));
+    lsSet('so-vign', JSON.stringify(ids));
+    if (ETAT) rendreHistorique();
   });
 }
 // Connexion coupée (app en arrière-plan, réseau) : on relit l'état de la tâche sur le serveur. Jamais arrivée
@@ -1241,7 +1258,8 @@ function rendreFavoris() {
 function rendreHistorique() {
   var h = ETAT && ETAT.historique || [];
   $('historique').innerHTML = h.length ? h.map(function (x) {
-    var img = urlSure(x.image);
+    var img = urlSure(x.image), loc = lsGet('so-vign-' + x.id) || '';
+    if (/^data:image\/jpeg;base64,/.test(loc)) img = loc; // photo de départ (gardée sur cet appareil) d'abord
     return '<div class="histo" data-id="' + esc(x.id) + '">' +
       (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '<img alt="">') +
       '<div class="info"><div class="t">' + esc((x.marque ? x.marque + ' · ' : '') + x.nom) + '</div>' +
