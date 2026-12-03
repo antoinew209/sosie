@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 ia en parallele';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 prix en euros';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1044,6 +1044,20 @@ function verifierPages_(cands, filtre, max) {
   });
   aVerifier = aVerifier.slice(0, max || VERIF_MAX);
   var reps = fetchTous_(aVerifier.map(function (i) { return cands[i].url; }));
+  // 03/12 : les serveurs de Google sont aux Etats-Unis -> les boutiques Shopify (Izac) affichent leurs prix en
+  // dollars. Page lue dans une autre devise que l'euro : relue en demandant la France et l'euro.
+  var autres = [];
+  aVerifier.forEach(function (i, k) {
+    var r = reps[k];
+    if (r && r.code < 400 && r.html) { var d = infosPage_(r.html).devise; if (d && d !== 'EUR') autres.push(k); }
+  });
+  if (autres.length) {
+    var eur = fetchTous_(autres.map(function (k) {
+      var u = cands[aVerifier[k]].url;
+      return u + (u.indexOf('?') >= 0 ? '&' : '?') + 'currency=EUR&country=FR';
+    }), {'Cookie': 'localization=FR; cart_currency=EUR'});
+    autres.forEach(function (k, j) { if (eur[j] && eur[j].code < 400 && eur[j].html && infosPage_(eur[j].html).devise === 'EUR') reps[k] = eur[j]; });
+  }
   var morts = {};
   aVerifier.forEach(function (i, k) {
     var c = cands[i], r = reps[k];
@@ -1053,7 +1067,9 @@ function verifierPages_(cands, filtre, max) {
     c.lienVerifie = true;
     var inf = infosPage_(r.html);
     if (inf.produit) c.pageProduit = true;
-    if (inf.prix > 0) { c.prix = inf.prix; c.devise = inf.devise || c.devise; c.prixVerifie = true; }
+    // un prix en euros deja connu n'est pas remplace par un prix en dollars (page vue depuis les Etats-Unis)
+    var dollars = inf.devise && inf.devise !== 'EUR' && c.prix > 0 && (c.devise || 'EUR') === 'EUR';
+    if (inf.prix > 0 && !dollars) { c.prix = inf.prix; c.devise = inf.devise || c.devise; c.prixVerifie = true; }
     if (!c.image && inf.image) c.image = inf.image;
     if (!c.marque && inf.marque) c.marque = inf.marque;
     if (!c.composition && inf.matiere) c.composition = inf.matiere;
@@ -1063,11 +1079,12 @@ function verifierPages_(cands, filtre, max) {
   var gardes = cands.filter(function (c, i) { return !morts[i]; });
   return {candidats: gardes, ecartes: Object.keys(morts).length};
 }
-function fetchTous_(urls) {
+function fetchTous_(urls, entetes) {
   if (!urls.length) return [];
   var req = urls.map(function (u) {
-    return {url: u, muteHttpExceptions: true, followRedirects: true,
-      headers: {'User-Agent': UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.6'}};
+    var h = {'User-Agent': UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.6'};
+    Object.keys(entetes || {}).forEach(function (k) { h[k] = entetes[k]; });
+    return {url: u, muteHttpExceptions: true, followRedirects: true, headers: h};
   });
   var lit = function (rep) {
     var code = rep.getResponseCode();

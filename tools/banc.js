@@ -1031,6 +1031,22 @@ test("temps de reponse : classement et comparaison des photos envoyes en meme te
   assert.ok(fp && fp.similarite <= 3, "note visuelle appliquee : " + (fp && fp.similarite));
 });
 
+test("prix en dollars (page vue depuis les Etats-Unis) : relue en euros, sinon le prix en euros connu reste", () => {
+  const ld = (prix, dev) => '<script type="application/ld+json">{"@type":"Product","name":"Polo","offers":{"price":"' + prix + '","priceCurrency":"' + dev + '"}}</script>';
+  const w = monde((url, p, o) => {
+    if (/izac\.fr\/products\/polo\?currency=EUR/.test(url)) return [200, ld(95, "EUR")];
+    if (/izac\.fr/.test(url)) return [200, ld(115, "USD")];
+    if (/autre\.com\/p\/1\?currency=EUR/.test(url)) return [200, ld(60, "USD")];
+    if (/autre\.com/.test(url)) return [200, ld(60, "USD")];
+    return [404, ""];
+  });
+  const c = [{url: "https://izac.fr/products/polo", origine: "lens", titre: "Polo", prix: 0},
+    {url: "https://autre.com/p/1", origine: "lens", titre: "Polo 2", prix: 49, devise: "EUR"}];
+  w.ctx.verifierPages_(c, () => true, 2);
+  assert.strictEqual(c[0].prix + " " + c[0].devise, "95 EUR");
+  assert.strictEqual(c[1].prix + " " + c[1].devise, "49 EUR");
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {
