@@ -158,6 +158,10 @@
   .feuille .lignes li{padding:3px 0;}
   .feuille .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;}
   .feuille .actions .primary{grid-column:1 / -1;}
+  .affiner label{display:block;margin-bottom:8px;}
+  .ligne-affiner{display:flex;gap:8px;margin-bottom:6px;}
+  .ligne-affiner input{flex:1;min-width:0;}
+  .ligne-affiner button{flex:none;}
   .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:var(--bg);
     padding:10px 15px;border-radius:12px;font-size:0.9rem;z-index:50;max-width:90vw;}
 </style>
@@ -586,7 +590,7 @@ function chercherUn(entree, photo, visible, budget, entiere) {
   var mesure = setInterval(function () { DUREES.recherche = Date.now() - t0; }, 500);
   var etape1 = setTimeout(function () { etape(1); }, 4000);
   var jeton = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0,
+  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0, precision: entree.precision || '',
     photoDeEntree: !!photo && photo === entree.photo, entiereDeContexte: !!entiere && entiere === entree.contexte};
   var args = [entree, o.photoDeEntree ? null : photo, o.entiereDeContexte ? null : (entiere || null), o];
   return appel('analyserTrouver', args, 330000).catch(function (e) {
@@ -596,6 +600,7 @@ function chercherUn(entree, photo, visible, budget, entiere) {
     etape(2);
     clearInterval(mesure); clearTimeout(etape1);
     if (rec.id && photo) vignetteLocale(rec.id, photo);
+    if (rec.id) DEMANDES[rec.id] = {entree: entree, photo: photo, entiere: entiere, budget: budget};
     if (!visible || visible()) $('resultat').innerHTML = '';
     rec.tempsApp = {lecture: rec.lectureMs || 0, recherche: Date.now() - t0 - (rec.lectureMs || 0)};
     if (budget > 0) { rec.produit.budget = budget; }
@@ -605,6 +610,26 @@ function chercherUn(entree, photo, visible, budget, entiere) {
     DUREES.recherche = Date.now() - t0;
     throw e;
   });
+}
+// 03/12 : ce qui a été envoyé pour chaque recherche (pour « Affiner » avec la même photo)
+var DEMANDES = {};
+function affiner(precision) {
+  var rec = REC;
+  precision = String(precision || '').trim();
+  if (!rec || !precision || EN_COURS) return;
+  var d = DEMANDES[rec.id], p = rec.produit || {};
+  var avant = p.precision ? p.precision + ', ' : '';
+  var entree = d ? Object.assign({}, d.entree) : {url: p.url || '', texte: p.nom || ''};
+  entree.precision = avant + precision;
+  debutRecherche();
+  $('erreur').hidden = true;
+  chercherUn(entree, d ? d.photo : null, null, d ? d.budget : 0, d ? d.entiere : null).then(function (r) {
+    REC = r;
+    rendreResultat();
+    allerAuxResultats();
+    verifierPrix();
+    charger();
+  }).catch(function (e) { montrerErreur('', e); }).then(finRecherche);
 }
 // 03/12 : la photo de départ, en petit, gardée sur l'appareil pour l'historique (pas sur le serveur : il reste léger)
 function vignetteLocale(id, photo) {
@@ -1093,6 +1118,11 @@ function rendreResultat() {
       '<button class="link" id="relancer">Relancer la recherche</button></div>';
   }
   html += carteSource(rec.produit, rec.conseil);
+  if (rec.id) html += '<div class="card affiner"><label for="affiner-txt"><b>🔎 Affiner</b> <span class="muted">' +
+    (rec.produit.precision ? '(déjà : ' + esc(rec.produit.precision) + ')' : '(ex. montantes, sans logo, plus long)') + '</span></label>' +
+    '<div class="ligne-affiner"><input id="affiner-txt" type="text" maxlength="120" placeholder="Ce que tu cherches en plus">' +
+    '<button class="secondary" id="affiner-go">Relancer</button></div>' +
+    '<div class="muted small">Nouvelle recherche avec la même photo (2 crédits).</div></div>';
   var quotaVide = (rec.notes || []).some(function (n) { return /Quota SerpApi/i.test(n); });
   if (!rec.resultats.length && quotaVide) {
     // 02/12 : quota SerpApi epuise -> le dire clairement (les conseils photo/description n'y changent rien)
@@ -1148,6 +1178,8 @@ function rendreResultat() {
     b.onclick = function () { FILTRE = b.dataset.f; lsSet('so-filtre', FILTRE); rendreResultat(); };
   });
   if ($('sans-budget')) $('sans-budget').onclick = function () { rec.budgetActif = false; rendreResultat(); };
+  if ($('affiner-go')) $('affiner-go').onclick = function () { affiner($('affiner-txt').value); };
+  if ($('affiner-txt')) $('affiner-txt').onkeydown = function (ev) { if (ev.key === 'Enter') affiner(this.value); };
   if ($('vide-budget')) $('vide-budget').onclick = function () { rec.budgetActif = false; rendreResultat(); };
   if ($('vide-tout')) $('vide-tout').onclick = function () { FILTRE = 'tout'; lsSet('so-filtre', FILTRE); rendreResultat(); };
   if ($('relancer')) $('relancer').onclick = function () {

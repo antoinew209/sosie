@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 vinted dupes';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 affiner';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -128,6 +128,7 @@ var FUNCTIONS = {
     DIAG_ = [];
     PHOTO_REF_ = photo || null;
     produit = produit || {};
+    PRECISION_ = String(produit.precision || '');
     delete produit.chrono;
     var t = Date.now(), db = loadDb();
     chrono_('drive', t);
@@ -146,8 +147,10 @@ var FUNCTIONS = {
     if (!photo && o.photoDeEntree) photo = entree.photo || null;
     if (!entiere && o.entiereDeContexte) entiere = entree.contexte || null;
     try {
+      if (o.precision) entree.precision = String(o.precision).slice(0, 200);
       var t = Date.now(), p = analyser_(entree);
       var lecture = Date.now() - t;
+      if (entree.precision) p.precision = entree.precision;
       if (o.rayon && ['femme', 'homme'].indexOf(p.genre) < 0) p.genre = o.rayon;
       if (Number(o.budget) > 0) p.budget = Number(o.budget);
       var rec = FUNCTIONS.trouver(p, photo, entiere);
@@ -311,6 +314,10 @@ function analyser_(e) {
     lecture = {http: page.code, octets: page.html.length, fiche: !!(infos.nom || infos.prix), image: !!infos.image, essais: page.essais};
   }
   var consigne = [];
+  // 03/12 : « Affiner » (« montantes » pour des baskets) : exigence a reporter dans le nom, la coupe et les requetes
+  var exigence = String(e.precision || '').trim().slice(0, 200);
+  if (exigence) consigne.push('EXIGENCE DE L\'UTILISATEUR (a respecter absolument : l\'inclure dans le nom, la coupe ou les ' +
+    'details, et dans requete et requete2) : « ' + exigence + ' »');
   if (url) consigne.push('Lien de la fiche produit : ' + url);
   var indices = indicesUrl_(url);
   if (indices.length) consigne.push('Mots de l\'adresse de la page (fiables : nom du modele, couleur exacte) : ' +
@@ -1187,6 +1194,7 @@ function unSeulOriginal_(res, produit) {
 // la marque. Sans photo exacte, un original doit etre confirme en comparant sa photo a celle du user ; pas de photo,
 // photo illisible ou IA muette -> simple article de la marque (on ne devine pas).
 var PHOTO_REF_ = null;
+var PRECISION_ = '';   // exigence « Affiner » de la recherche en cours
 var SCHEMA_MEMES = {type: 'object', properties: {memes: {type: 'array', items: {type: 'object', properties: {
   i: {type: 'integer', description: 'Numero du candidat'},
   meme: {type: 'boolean', description: 'true seulement si c\'est exactement le meme modele que la reference'}}, required: ['i', 'meme']}}},
@@ -1238,7 +1246,8 @@ function preparerVisuel_(cands) {
     texte: 'Image 1 : le vetement de reference (s\'il y a une personne, regarde seulement ce vetement). Images suivantes : ' +
       'les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. Note chaque candidat : ressemblance visuelle ' +
       'avec la reference (forme, col, maille, rayures, details), couleur proche ou non, meme type de vetement ou non, ' +
-      'et memeModele = true SEULEMENT si c\'est exactement le meme modele (memes couleurs, motifs, rayures, col, maille, logos).'}};
+      'et memeModele = true SEULEMENT si c\'est exactement le meme modele (memes couleurs, motifs, rayures, col, maille, logos).' +
+      (PRECISION_ ? ' EXIGENCE DE L\'UTILISATEUR : « ' + PRECISION_ + ' » : un candidat qui ne la respecte pas a une ressemblance de 3 au plus.' : '')}};
 }
 // notes visuelles -> res (meme ordre que cands) ; rend {indice de res: memeModele} pour la confirmation de l'original
 function appliquerVisuel_(res, prep, json) {
@@ -2097,7 +2106,8 @@ function descProduit_(p) {
     p.composition ? 'Composition : ' + p.composition : '',
     p.prix ? 'Prix : ' + p.prix + ' ' + (p.devise || 'EUR') : 'Prix inconnu',
     p.details && p.details.length ? 'Details : ' + p.details.join(' ; ') : '',
-    p.qualite ? 'Qualite : ' + p.qualite : ''
+    p.qualite ? 'Qualite : ' + p.qualite : '',
+    p.precision ? 'EXIGENCE DE L\'UTILISATEUR : ' + p.precision + ' (un candidat qui ne la respecte pas : ressemblance 3 au plus)' : ''
   ].filter(String).join('\n');
 }
 // Les liens Google Shopping arrivent parfois avec des espaces non encodes (« q=pull femme ») : on les

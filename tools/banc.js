@@ -1088,6 +1088,18 @@ test("arriere-plan : lecture + recherche en un envoi, etat de la tache relu par 
   assert.strictEqual(w.ctx.handle({key: "k", fn: "job", args: ["inconnu"]}).result, null);
 });
 
+test("affiner : l'exigence va a la lecture, au classement et a la comparaison des photos", () => {
+  const w = monde(routeurBase());
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const rec = w.ctx.handle({key: "k", fn: "analyserTrouver", args: [{url: "", texte: "baskets noires", photo: photo}, null, null,
+    {jeton: "j2", photoDeEntree: true, precision: "montantes"}]}).result;
+  assert.ok(rec && !rec.error, JSON.stringify(rec).slice(0, 200));
+  assert.strictEqual(rec.produit.precision, "montantes");
+  const ia = w.appels.filter(a => /generativelanguage/.test(a.url)).map(a => JSON.stringify(a.payload));
+  assert.ok(ia.some(t => /EXIGENCE DE L'UTILISATEUR.*montantes/.test(t) && /requete2/.test(t)), "lecture");
+  assert.ok(ia.some(t => /Candidats/.test(t) && /EXIGENCE DE L'UTILISATEUR : montantes/.test(t)), "classement");
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {
