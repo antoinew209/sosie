@@ -1061,6 +1061,16 @@ test("vignette : original confirme par forte ressemblance, annonce de la marque 
   assert.strictEqual(res[1].garder, true);
 });
 
+test("hors d'Europe ecarte (sauf photo exacte), autres devises converties en euros approximatifs", () => {
+  const {ctx} = monde(routeurBase());
+  assert.strictEqual(ctx.horsEurope_({url: "https://www.calvinklein.com.hk/polo-1"}), true);
+  assert.strictEqual(ctx.horsEurope_({url: "https://www.calvinklein.com.hk/polo-1", exact: true}), false);
+  assert.strictEqual(ctx.horsEurope_({url: "https://www.calvinklein.fr/polo-1"}), false);
+  const c = ctx.cand_({titre: "Polo", url: "https://x.co.uk/p/1", prix: 100, devise: "GBP", origine: "lens"});
+  assert.strictEqual(c.prix + " " + c.devise + " " + c.prixVerifie, "117 EUR false");
+  assert.strictEqual(ctx.cand_({titre: "Polo", url: "https://x.fr/p/1", prix: 50, devise: "XYZ", origine: "lens"}).prix, 0);
+});
+
 test("original sans photo exacte : confirme seulement si la photo est la meme", () => {
   let question = "";
   const w = monde((url, p) => {

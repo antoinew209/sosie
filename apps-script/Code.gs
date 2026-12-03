@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 original vignette';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 europe euros';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -631,7 +631,7 @@ function chercher_(produit, photo, db, entiere) {
 
   cands = dedoublonne_(cands, produit);
   var avant = cands.length;
-  cands = cands.filter(function (c) { return !mauvaisGenre_(c, produit) && !pageCategorie_(c); });
+  cands = cands.filter(function (c) { return !mauvaisGenre_(c, produit) && !pageCategorie_(c) && !horsEurope_(c); });
   if (avant - cands.length) DIAG_.push({ecartesAvantClassement: avant - cands.length});
   // seuls les liens proposes par l'IA sont ouverts ici (lien mort = article invente) ; les prix des
   // autres sont verifies apres l'affichage (verifierRecherche_)
@@ -957,16 +957,32 @@ function rechercheGemini_(produit, pays) {
   return {articles: arts, note: ''};
 }
 
+// 03/12 : « 714 HKD » (calvinklein.com.hk trouve par Lens). Boutiques hors d'Europe ecartees (sauf photo exacte :
+// elles aident a reconnaitre la marque) ; prix restant dans une autre devise -> euros approximatifs (affiches « ~ »).
+var HORS_EUROPE = /\.(com\.hk|hk|jp|co\.jp|cn|com\.cn|kr|co\.kr|tw|com\.tw|sg|com\.sg|my|com\.my|ph|th|vn|id|co\.id|in|co\.in|au|com\.au|nz|co\.nz|ca|us|mx|com\.mx|br|com\.br|ar|com\.ar|cl|co|com\.co|za|co\.za|ae|sa|il|co\.il|tr|com\.tr|ru|ua|kz)$/i;
+function horsEurope_(c) { return !c.exact && HORS_EUROPE.test(hote_(c.url)); }
+var TAUX_EUR = {USD: 0.92, GBP: 1.17, CHF: 1.05, SEK: 0.087, DKK: 0.134, NOK: 0.085, PLN: 0.23, CZK: 0.04, HUF: 0.0025,
+  RON: 0.2, HKD: 0.118, JPY: 0.0062, CNY: 0.13, CAD: 0.67, AUD: 0.6, KRW: 0.00068, SGD: 0.69, AED: 0.25, TRY: 0.027};
+function enEuros_(c) {
+  var d = String(c.devise || 'EUR').toUpperCase();
+  if (!(c.prix > 0) || d === 'EUR') return c;
+  if (!TAUX_EUR[d]) { c.prix = 0; c.devise = 'EUR'; return c; } // devise inconnue : prix inutilisable
+  c.prixOrigine = c.prix + ' ' + d;
+  c.prix = Math.round(c.prix * TAUX_EUR[d] * 100) / 100;
+  c.devise = 'EUR';
+  c.prixVerifie = false; // converti : approximatif
+  return c;
+}
 function cand_(o) {
   var s = function (v, n) { return String(v == null ? '' : v).trim().slice(0, n); };
   var prix = Number(o.prix);
-  return {
+  return enEuros_({
     titre: s(o.titre, 160), marque: s(o.marque, 60), marchand: s(o.marchand, 60),
     url: urlPropre_(o.url) || '', image: urlPropre_(o.image) || '',
     prix: prix > 0 ? Math.round(prix * 100) / 100 : 0, devise: s(o.devise || 'EUR', 3).toUpperCase().replace('€', 'EUR'),
     prixVerifie: !!o.prixVerifie, origine: o.origine, composition: s(o.composition, 160),
     raisonIa: s(o.raisonIa, 200), note: s(o.note, 40), avis: s(o.avis, 40), enStock: o.enStock !== false
-  };
+  });
 }
 // Cle d'un lien pour reperer les doublons. Bug du 02/12 : on coupait tout apres le « ? », or tous les
 // liens Google Shopping sont « google.com/search?... » -> 90 articles reduits a 1. On garde la requete,
@@ -1069,7 +1085,7 @@ function verifierPages_(cands, filtre, max) {
     if (inf.produit) c.pageProduit = true;
     // un prix en euros deja connu n'est pas remplace par un prix en dollars (page vue depuis les Etats-Unis)
     var dollars = inf.devise && inf.devise !== 'EUR' && c.prix > 0 && (c.devise || 'EUR') === 'EUR';
-    if (inf.prix > 0 && !dollars) { c.prix = inf.prix; c.devise = inf.devise || c.devise; c.prixVerifie = true; }
+    if (inf.prix > 0 && !dollars) { c.prix = inf.prix; c.devise = inf.devise || c.devise; c.prixVerifie = true; enEuros_(c); }
     if (!c.image && inf.image) c.image = inf.image;
     if (!c.marque && inf.marque) c.marque = inf.marque;
     if (!c.composition && inf.matiere) c.composition = inf.matiere;
