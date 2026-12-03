@@ -838,14 +838,18 @@ function verifierPrix() {
   if (!rec || !rec.id || rec.verifie || !(rec.aVerifier > 0) || VERIF_EN_COURS === rec.id) return;
   VERIF_EN_COURS = rec.id;
   rendreResultat();
-  appel('verifier', [rec.id], 150000).then(function (v) {
+  appel('verifier', [rec.id], 120000).then(function (v) {
     if (!REC || REC.id !== v.id) return;
     v.dejaVu = REC.dejaVu; v.tempsApp = REC.tempsApp;
     if (REC.produit.budget) v.produit.budget = REC.produit.budget;
     REC = v;
-  }).catch(function () {}).then(function () {
+  }).catch(function () {
+    // 03/12 : verification en echec -> on n'attend plus ; les cartes toujours sans prix sont cachees
+    if (REC && REC.id === rec.id) { REC.verifie = true; REC.aVerifier = 0; }
+  }).then(function () {
     VERIF_EN_COURS = '';
     if (REC && REC.id === rec.id) rendreResultat();
+    if (REC && REC.id === rec.id && !REC.verifie && REC.aVerifier > 0) verifierPrix(); // lot suivant
   });
 }
 // Diagnostic à coller dans la conversation : ce que chaque source a renvoyé, sans données perso.

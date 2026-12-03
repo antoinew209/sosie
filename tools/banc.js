@@ -347,6 +347,15 @@ test("verifier : prix des pages lus APRES l'affichage, enregistres, chronometre"
   assert.ok(v.chrono.prix >= 0);
   const relu = w.ctx.handle({key: "k", fn: "recherche", args: [rec.id]}).result;
   assert.strictEqual(relu.resultats.find(x => /arket/.test(x.url)).prix, 59, "enregistre dans l'historique");
+  // 03/12 : par lots (temps d'Apps Script) : l'app rappelle tant qu'il en reste
+  w.ctx.VERIF_LOT = 1;
+  const rec2 = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  let v2 = w.ctx.handle({key: "k", fn: "verifier", args: [rec2.id]}).result, n = 1;
+  assert.strictEqual(v2.verifie, undefined, "1er lot : pas fini");
+  assert.ok(v2.aVerifier >= 1);
+  while (!v2.verifie && n < 10) { v2 = w.ctx.handle({key: "k", fn: "verifier", args: [rec2.id]}).result; n++; }
+  assert.strictEqual(v2.verifie, true);
+  assert.strictEqual(v2.resultats.find(x => /arket/.test(x.url)).prix, 59);
 });
 
 test("analyser : chronometre page + IA renvoye", () => {

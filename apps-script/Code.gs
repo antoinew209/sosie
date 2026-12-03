@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-03 original sur photo';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-03 verification par lots';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -37,7 +37,8 @@ var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (
 var ASSOUPLIR_MAX = 1;                 // 02/12 : 1 palier au plus (quota SerpApi epuise en un jour avec 3)
 var EXACTS_SANS_PRIX_MAX = 6;          // pages a photo exacte sans prix gardees (presse surtout)
 var CANDIDATS_MAX = 48;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
-var VERIF_APRES_MAX = 40;              // apres l'affichage : pages ouvertes pour lire prix et photo
+var VERIF_APRES_MAX = 40;
+var VERIF_LOT = 12;                     // pages ouvertes par appel de verification (temps d'Apps Script)              // apres l'affichage : pages ouvertes pour lire prix et photo
 var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
@@ -1062,7 +1063,9 @@ function fetchTous_(urls) {
     return UrlFetchApp.fetchAll(req).map(lit);
   } catch (err) {
     // une adresse introuvable fait echouer tout le lot : une par une
+    var t0 = Date.now();
     return req.map(function (q) {
+      if (Date.now() - t0 > 40000) return null; // 03/12 : borne de temps (sinon la verification depassait la limite)
       try { return lit(UrlFetchApp.fetch(q.url, q)); } catch (e2) { return {code: -1, html: ''}; }
     });
   }
@@ -1201,13 +1204,21 @@ function verifierRecherche_(id) {
   var tries = rec.resultats.filter(aVerifierApres_).sort(function (a, b) { return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || b.similarite - a.similarite; });
   // 02/12 : Brave ne donne pas toujours de vignette -> les cartes sans photo sont aussi ouvertes (og:image), 30 pages au plus
   // 03/12 : sans prix, une carte ne sert a rien -> toutes les pages sans prix sont ouvertes (40 au plus, en parallele)
-  var cibles = tries.slice(0, VERIF_APRES_MAX);
+  // 03/12 : 40 pages d'un coup depassaient le temps d'Apps Script (verification perdue) -> lots de VERIF_LOT,
+  // l'app rappelle tant qu'il en reste
+  var cibles = tries.slice(0, Math.min(VERIF_LOT, Math.max(0, VERIF_APRES_MAX - (rec.verifiees || 0))));
   verifierPages_(cibles, function () { return true; }, cibles.length);
   cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; reprendPresse_(c); economie_(c, rec.produit); });
-  // pages presse non ouvertes (au-dela de VERIF_MAX) : dans le doute, on les montre
-  rec.resultats.forEach(function (c) { if (c.presse && c.lienVerifie === undefined) { c.lienVerifie = false; c.pageBloquee = true; reprendPresse_(c); } });
-  rec.verifie = true;
-  rec.aVerifier = 0;
+  rec.verifiees = (rec.verifiees || 0) + cibles.length;
+  var reste = rec.resultats.filter(aVerifierApres_).length;
+  if (reste && cibles.length && rec.verifiees < VERIF_APRES_MAX) {
+    rec.aVerifier = reste;
+  } else {
+    // pages presse non ouvertes : dans le doute, on les montre
+    rec.resultats.forEach(function (c) { if (c.presse && c.lienVerifie === undefined) { c.lienVerifie = false; c.pageBloquee = true; reprendPresse_(c); } });
+    rec.verifie = true;
+    rec.aVerifier = 0;
+  }
   rec.chrono = rec.chrono || {};
   rec.chrono.prix = Date.now() - t;
   avecDb_(function (d) { d.recherches = d.recherches.map(function (x) { return x.id === id ? rec : x; }); });
