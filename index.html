@@ -183,9 +183,10 @@
     <div class="card">
       <textarea id="entree" placeholder="Colle le lien vers un article ou décris la pièce que tu recherches : type, couleur, matière, coupe (ex : pull col rond laine beige oversize)"></textarea>
       <div class="row" style="margin-top:10px;">
-        <button class="secondary" id="btn-coller" type="button" style="flex:1;">📋 Coller un lien</button>
-        <button class="secondary" id="btn-photo" type="button" style="flex:1;">📷 Photo</button>
+        <button class="secondary" id="btn-galerie" type="button" style="flex:1;">🖼️ Galerie</button>
+        <button class="secondary" id="btn-camera" type="button" style="flex:1;">📷 Caméra</button>
         <input type="file" id="photo" accept="image/*" hidden>
+        <input type="file" id="photo-cam" accept="image/*" capture="environment" hidden>
       </div>
       <div id="photo-bloc" hidden>
         <div class="photo-chip">
@@ -200,7 +201,7 @@
         <input type="number" id="budget" inputmode="numeric" min="1" placeholder="—">
         <span>€</span>
       </div>
-      <button class="primary" id="btn-chercher" style="margin-top:14px;">Trouver des dupes</button>
+      <button class="primary" id="btn-chercher" style="margin-top:14px;">🔍 Rechercher</button>
     </div>
 
     <div class="card" id="tenue" hidden>
@@ -525,19 +526,14 @@ var finDefil = 0;
 window.addEventListener('scroll', function () { clearTimeout(finDefil); finDefil = setTimeout(recalerNav, 250); }, {passive: true});
 
 // ---------------------------------------------------------------------------
-// Saisie : coller un lien, photo (réduite à 1024 px), budget
+// Saisie : photo (galerie ou appareil) (réduite à 1024 px), budget
 // ---------------------------------------------------------------------------
-$('btn-coller').onclick = function () {
-  var ok = function (t) {
-    t = String(t || '').trim();
-    if (!t) { toast('Rien à coller : copie d\'abord le lien de l\'article'); return; }
-    $('entree').value = t;
-  };
-  try { navigator.clipboard.readText().then(ok, function () { toast('Appuie longuement dans le champ puis « Coller »'); $('entree').focus(); }); }
-  catch (e) { toast('Appuie longuement dans le champ puis « Coller »'); $('entree').focus(); }
-};
-$('btn-photo').onclick = function () { $('photo').click(); };
-$('photo').onchange = function () {
+// 03/12 (demande du user) : un bouton pour la galerie, un pour l'appareil photo (capture : ouvre la caméra)
+$('btn-galerie').onclick = function () { $('photo').click(); };
+$('btn-camera').onclick = function () { $('photo-cam').click(); };
+$('photo-cam').onchange = function () { lirePhoto.call(this); };
+$('photo').onchange = function () { lirePhoto.call(this); };
+function lirePhoto() {
   var f = this.files && this.files[0];
   if (!f) return;
   var img = new Image(), url = URL.createObjectURL(f);
@@ -556,7 +552,7 @@ $('photo').onchange = function () {
   img.onerror = function () { toast('Photo illisible'); };
   img.src = url;
   this.value = '';
-};
+}
 $('photo-retirer').onclick = function () { PHOTO = null; $('photo-bloc').hidden = true; $('tenue').hidden = true; };
 if (PREFS.budget > 0) $('budget').value = PREFS.budget;
 function budgetSaisi() { var b = Math.round(Number($('budget').value)); return b > 0 ? b : 0; }
