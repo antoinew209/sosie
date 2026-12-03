@@ -462,6 +462,27 @@ function recalerNav() {
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
 }
 recalerNav();
+// 03/12 : à l'ouverture de l'app installée, iOS donne une fenêtre trop courte (844 au lieu de 912) puis se corrige
+// plus tard. Tant que l'écart existe, on lui fait recalculer la fenêtre (balise viewport réécrite + défilement d'1 px).
+function reveillerFenetre() {
+  try {
+    if (!window.navigator.standalone) return;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none;';
+    document.body.appendChild(d);
+    var plein = d.getBoundingClientRect().height; d.remove();
+    if (!(plein - window.innerHeight > 20)) return;
+    var m = document.querySelector('meta[name=viewport]'), c = m.getAttribute('content');
+    m.setAttribute('content', c + ', maximum-scale=1');
+    setTimeout(function () { m.setAttribute('content', c); }, 50);
+    var y = window.scrollY;
+    window.scrollTo(0, y + 1);
+    setTimeout(function () { window.scrollTo(0, y); recalerNav(); }, 60);
+  } catch (e) {}
+}
+[150, 600, 1500].forEach(function (t) { setTimeout(reveillerFenetre, t); });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(reveillerFenetre, 150); });
+window.addEventListener('pageshow', function () { setTimeout(reveillerFenetre, 150); });
 window.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(recalerNav, 50); });
 window.addEventListener('pageshow', recalerNav);
