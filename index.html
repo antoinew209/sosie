@@ -471,17 +471,28 @@ function recalerNav() {
   // sur une fenêtre de 844 : du contenu passe sous la barre. Barre recalée sur la hauteur visible dans ce cas
   // SEULEMENT (à l'ouverture, 100lvh vaut 844 et rien ne s'affiche plus bas : on ne touche à rien).
   try {
-    var haut = 0;
+    var haut = 0, plein = 0;
     if (window.navigator.standalone) {
       var d = document.createElement('div');
       d.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none;';
       document.body.appendChild(d);
-      var plein = Math.round(d.getBoundingClientRect().height); d.remove();
+      plein = Math.round(d.getBoundingClientRect().height); d.remove();
       if (plein - window.innerHeight > 20 && plein - window.innerHeight < 150) haut = plein;
     }
     if (haut) { n.style.bottom = 'auto'; n.style.top = (haut - n.offsetHeight) + 'px'; }
     else { n.style.top = ''; n.style.bottom = ''; }
+    // 04/12 (capture du user : barre au milieu de l'écran pendant le défilement des résultats) : iOS garde parfois
+    // le bas de l'écran à la hauteur qu'il avait avec le clavier ou la feuille photo. Barre restée haute, sans
+    // champ de saisie actif -> placée par le haut, au bas de l'écran réel.
+    if (window.navigator.standalone && !champActif()) {
+      var ref = Math.max(plein || 0, window.innerHeight), b = n.getBoundingClientRect().bottom;
+      if (ref - b > 40) { n.style.bottom = 'auto'; n.style.top = (ref - n.offsetHeight) + 'px'; }
+    }
   } catch (e) {}
+}
+function champActif() {
+  var a = document.activeElement;
+  return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable) && a.type !== 'file');
 }
 // 03/12 : zone de saisie juste assez haute pour sa consigne entière (sans marge), quelle que soit la largeur
 function ajusterEntree() {
@@ -537,7 +548,7 @@ window.addEventListener('pageshow', function () { setTimeout(reveillerFenetre, 1
 window.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(recalerNav, 50); });
 window.addEventListener('pageshow', recalerNav);
-window.addEventListener('focusout', function () { setTimeout(recalerNav, 300); });
+window.addEventListener('focusout', function () { setTimeout(recalerNav, 300); setTimeout(reveillerFenetre, 350); setTimeout(recalerNav, 700); });
 if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { setTimeout(recalerNav, 100); });
 var finDefil = 0;
 window.addEventListener('scroll', function () { clearTimeout(finDefil); finDefil = setTimeout(recalerNav, 250); }, {passive: true});
