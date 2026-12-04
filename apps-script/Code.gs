@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 deux temps photo';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 phase1 legere';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -37,7 +37,7 @@ var SEUIL_CANDIDATS = 20;              // en dessous, la recherche s'assouplit (
 var ASSOUPLIR_MAX = 1;                 // 02/12 : 1 palier au plus (quota SerpApi epuise en un jour avec 3)
 var EXACTS_SANS_PRIX_MAX = 6;          // pages a photo exacte sans prix gardees (presse surtout)
 var CANDIDATS_MAX = 48;                // envoyes au classement (moins = reponse Gemini plus courte, donc plus rapide)
-var VERIF_APRES_MAX = 40;
+var VERIF_APRES_MAX = 24;               // 04/12 (lenteur : un lot de 12 pages a pris 2 min) : 2 lots au plus
 var VERIF_LOT = 12;                     // pages ouvertes par appel de verification (temps d'Apps Script)              // apres l'affichage : pages ouvertes pour lire prix et photo
 var VERIF_MAX = 16;                    // pages candidates ouvertes (en parallele) pour verifier lien et prix
 var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert ferme rarement : on economise SerpApi
@@ -1643,7 +1643,8 @@ function classer_(produit, recolte, db, o) {
       return vb - va;
     });
     var tm = Date.now();
-    var nm = magasinsLu_(res, ordre, db) || '';
+    // 04/12 (lenteur) : 1re phase sans les magasins au Luxembourg (4 s) : ils viennent avec la suite
+    var nm = o.suite ? '' : magasinsLu_(res, ordre, db) || '';
     luNote = [luNote, nm].filter(Boolean).join(' ');
     chrono_('magasins', tm);
   } catch (err) { luNote = 'Magasins au Luxembourg non vérifiés : ' + err.message; }
