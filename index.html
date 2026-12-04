@@ -390,7 +390,7 @@ function messageAmi(m) {
   if (/limite de .* recherches/.test(m)) return 'Trop de recherches aujourd\'hui. Réessaie demain !';
   if (/quota|surcharge/.test(m)) return 'Les services sont débordés. Réessaie dans un moment.';
   if (/cle invalide/.test(m)) return 'Accès refusé : rouvre le lien d\'invitation.';
-  if (/ferme aux robots/.test(m)) return 'Ce site ne laisse pas lire ses pages et son lien ne dit pas ce qu'est l'article. Fais une capture de l'article puis « Rechercher à partir d'une image », ou décris-le en quelques mots.';
+  if (/ferme aux robots/.test(m)) return "Ce site ne laisse pas lire ses pages et son lien ne dit pas ce qu'est l'article. Fais une capture de l'article puis « Rechercher à partir d'une image », ou décris-le en quelques mots.";
   if (/refuse la lecture/.test(m)) return 'Ce site bloque la lecture de sa page. Ajoute une capture du vêtement ou décris-le en quelques mots.';
   if (/colle un lien/.test(m)) return 'Colle un lien, décris le vêtement ou ajoute une photo.';
   return 'Oups, la recherche n\'a pas abouti (' + m + ').';

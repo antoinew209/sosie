@@ -1048,6 +1048,13 @@ test("page illisible sans photo ni texte, adresse en codes : pas d'article devin
   assert.strictEqual(gem, 0);
 });
 
+test("app : le script de index.html se compile (une apostrophe mal placee bloquait toute l'app)", () => {
+  const html = require("fs").readFileSync(require("path").join(__dirname, "..", "index.html"), "utf8");
+  const blocs = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  assert.ok(blocs.length > 0);
+  blocs.forEach(js => new (require("vm").Script)(js));
+});
+
 test("site lent (Zalando Prive) : jamais attendu, ni a la lecture ni a la verification", () => {
   let vus = [];
   const w = monde(url => { vus.push(url); return [200, "<html>ok</html>"]; });
