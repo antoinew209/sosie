@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 phase1 legere';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 sites lents';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1250,6 +1250,13 @@ function verifierPages_(cands, filtre, max) {
 }
 function fetchTous_(urls, entetes) {
   if (!urls.length) return [];
+  // 04/12 : sites lents ecartes (reponse null = page non verifiee, carte gardee)
+  var lents = urls.map(hoteLent_);
+  if (lents.some(Boolean)) {
+    var vites = urls.filter(function (u, i) { return !lents[i]; });
+    var rv = fetchTous_(vites, entetes), k = 0;
+    return urls.map(function (u, i) { return lents[i] ? null : rv[k++]; });
+  }
   var req = urls.map(function (u) {
     var h = {'User-Agent': UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.6'};
     Object.keys(entetes || {}).forEach(function (k) { h[k] = entetes[k]; });
@@ -1265,8 +1272,12 @@ function fetchTous_(urls, entetes) {
   var lot = function (qs) {
     if (!qs.length) return [];
     if (Date.now() - t0 > 40000) return qs.map(function () { return null; });
+    var tl = Date.now();
     try { return UrlFetchApp.fetchAll(qs).map(lit); } catch (err) {
-      if (qs.length === 1) return [{code: -1, html: ''}];
+      if (qs.length === 1) { if (Date.now() - tl > LENT_MS) noteLent_(qs[0].url); return [{code: -1, html: ''}]; }
+      // echec apres une longue attente (site qui ne repond pas, pas une adresse introuvable) : recouper le lot
+      // ferait attendre encore autant a chaque moitie -> pages non verifiees
+      if (Date.now() - tl > LENT_MS) return qs.map(function () { return null; });
       var m = Math.ceil(qs.length / 2);
       return lot(qs.slice(0, m)).concat(lot(qs.slice(m)));
     }
@@ -2106,19 +2117,41 @@ function exempleSchema_(s) {
 // ---------------------------------------------------------------------------
 // Pages produit : donnees structurees (JSON-LD schema.org Product, Open Graph) et texte
 // ---------------------------------------------------------------------------
+// 04/12 (recherches Zalando Prive coupees a 6 min) : certains sites ne repondent jamais aux robots ; Apps Script les
+// attend sans fin, et un seul tel lien bloque tout un lot de verification. Site lent = plus attendu pendant 6 h.
+var SITES_LENTS = /(^|\.)zalando-prive\.(fr|com|de|it|es|be|nl|pl)$/i;
+var LENT_MS = 15000;
+function hoteLent_(u) {
+  var h = hote_(u);
+  if (!h) return false;
+  if (SITES_LENTS.test(h)) return true;
+  try { return !!CacheService.getScriptCache().get('lent_' + h); } catch (e) { return false; }
+}
+function noteLent_(u) {
+  var h = hote_(u);
+  if (!h) return;
+  try { CacheService.getScriptCache().put('lent_' + h, '1', 21600); } catch (e) {}
+  DIAG_.push({siteLent: h});
+}
 var UA_BUREAU = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 function lirePage_(url) {
+  if (hoteLent_(url)) return {ok: false, code: -2, html: '', lent: true};
+  var lent = false;
   var essai = function (ua) {
+    var t = Date.now();
     try {
       var rep = UrlFetchApp.fetch(url, {muteHttpExceptions: true, followRedirects: true,
         headers: {'User-Agent': ua, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.6'}});
       var code = rep.getResponseCode();
+      if (Date.now() - t > LENT_MS) { lent = true; noteLent_(url); }
       return {ok: code < 400, code: code, html: code < 400 ? String(rep.getContentText() || '').slice(0, 1500000) : ''};
     } catch (err) {
+      if (Date.now() - t > LENT_MS) { lent = true; noteLent_(url); }
       return {ok: false, code: -1, html: ''};
     }
   };
   var r = essai(UA);
+  if (lent) { r.lent = true; return r; } // pas de 2e essai sur un site qui a deja fait attendre
   // refus, ou page sans fiche produit (controle anti-robots) : 2e essai en navigateur de bureau
   if (!r.ok || !/application\/ld\+json|og:image|og:title/i.test(r.html)) {
     var r2 = essai(UA_BUREAU);

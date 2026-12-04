@@ -1040,6 +1040,19 @@ test("verification : une adresse introuvable ne fait pas rouvrir les pages une p
   assert.ok(w.lots.length <= 7, "lots : " + w.lots.length); // coupe en deux, pas 8 appels un par un
 });
 
+test("site lent (Zalando Prive) : jamais attendu, ni a la lecture ni a la verification", () => {
+  let vus = [];
+  const w = monde(url => { vus.push(url); return [200, "<html>ok</html>"]; });
+  const r = w.ctx.fetchTous_(["https://a.fr/1", "https://www.zalando-prive.fr/campaigns/X/articles/Y", "https://b.fr/2"]);
+  assert.strictEqual(r.length, 3);
+  assert.strictEqual(r[1], null);
+  assert.strictEqual(r[0].code, 200);
+  assert.strictEqual(r[2].code, 200);
+  const p = w.ctx.lirePage_("https://www.zalando-prive.fr/campaigns/X/articles/Y");
+  assert.ok(p.lent && !p.ok);
+  assert.ok(!vus.some(u => /zalando-prive/.test(u)), vus.join(" "));
+});
+
 test("recherche en deux temps : Lens d'abord, Brave et la suite apres, meme recherche", () => {
   const base = routeurBase();
   let nBrave = 0;
