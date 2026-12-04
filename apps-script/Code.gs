@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 logo';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 secours 3.6';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -44,7 +44,7 @@ var LU_CACHE_JOURS = {oui: 365, non: 180, inconnu: 14}; // un magasin ouvert fer
 var PAYS = ['fr', 'be', 'de', 'nl', 'it'];
 
 // Gemini 3.x : gratuits, sans recherche Google. Le plus rapide d'abord, les autres en secours.
-var GEMINI_MODELES = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+var GEMINI_MODELES = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash']; // 04/12 : 3.8-flash en dernier (83 a 146 s vus en secours du classement, 3.6-flash 2 a 3 s)
 var DEBUT_ = Date.now();                // debut de l'execution (globales relues a chaque appel)
 var IA_REESSAI_MAX_MS = 60000;          // pas de 2e tournee de modeles apres 60 s d'execution (03/12 : lenteur)
 // Recherche Google par Gemini : aucun modele gratuit sur cette cle (01/12/2026, voir en-tete). La
