@@ -1188,8 +1188,9 @@ function liste(rec, filtre, seuil) {
   } else if (filtre === 'occasion') {
     l = l.filter(function (r) { return estOccasion(r) && proches(r); }).sort(function (a, b) { return rapport(b, ref) - rapport(a, ref); });
   } else {
-    // « Tout » : vraiment tout, y compris ce que l'IA a écarté (affiché en dernier)
-    l = rec.resultats.slice().sort(function (a, b) {
+    // « Tout » : tout ce qui est gardé. 04/12 (demande du user : des chaussettes pour une écharpe) : plus ce que l'IA a
+    // écarté (autre type d'article, page catalogue, lot)
+    l = rec.resultats.filter(function (r) { return r.garder; }).sort(function (a, b) {
       return (b.garder ? 1 : 0) - (a.garder ? 1 : 0) || b.similarite - a.similarite || a.prix - b.prix;
     });
   }

@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 originaux sans doublon';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 logo';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1348,8 +1348,10 @@ var SCHEMA_VISUEL = {type: 'object', properties: {notes: {type: 'array', items: 
   similarite: {type: 'integer', description: '0 a 10 : ressemblance visuelle avec la reference (forme, col, maille, details, couleurs)'},
   couleurProche: {type: 'boolean', description: 'false si la couleur dominante est nettement differente (marron ou noir pour un blanc casse)'},
   memeType: {type: 'boolean', description: 'false si ce n\'est pas le meme type de vetement (pantalon pour un pull...)'},
-  memeModele: {type: 'boolean', description: 'true SEULEMENT si c\'est exactement le meme modele que la reference'}},
-  required: ['i', 'similarite', 'couleurProche', 'memeType', 'memeModele']}}}, required: ['notes']};
+  memeModele: {type: 'boolean', description: 'true SEULEMENT si c\'est exactement le meme modele que la reference'},
+  // 04/12 (echarpe au grand logo BOSS : des echarpes Dsquared2, Ami, Y-3 ou unies notees 6 a 9)
+  logo: {type: 'string', enum: ['sansObjet', 'meme', 'autre', 'aucun'], description: 'sansObjet si la reference n\'a pas de logo ou de texte bien visible ; sinon : meme (meme logo ou texte), autre (logo ou texte d\'une autre marque), aucun (candidat sans logo ni texte)'}},
+  required: ['i', 'similarite', 'couleurProche', 'memeType', 'memeModele', 'logo']}}}, required: ['notes']};
 function imagesBase64_(urls, maxOctets) {
   var reps = [];
   try {
@@ -1393,7 +1395,9 @@ function preparerVisuel_(cands, produit) {
     texte: 'Image 1 : le vetement de reference (s\'il y a une personne, regarde seulement ce vetement). Images suivantes : ' +
       'les candidats numerotes de 0 a ' + (imgs.length - 1) + ', dans l\'ordre. Note chaque candidat : ressemblance visuelle ' +
       'avec la reference (forme, col, maille, rayures, details), couleur proche ou non, meme type de vetement ou non, ' +
-      'et memeModele = true SEULEMENT si c\'est exactement le meme modele (memes couleurs, motifs, rayures, col, maille, logos).' +
+      'et memeModele = true SEULEMENT si c\'est exactement le meme modele (memes couleurs, motifs, rayures, col, maille, logos). ' +
+      'Si la reference porte un logo ou un texte de marque bien visible (grand logo, inscription), dis pour chaque candidat ' +
+      's\'il porte le meme, celui d\'une autre marque, ou aucun.' +
       (PRECISION_ ? ' EXIGENCE DE L\'UTILISATEUR : « ' + PRECISION_ + ' » : un candidat qui ne la respecte pas a une ressemblance de 3 au plus.' : '')}};
 }
 // notes visuelles -> res (meme ordre que cands) ; rend {indice de res: memeModele} pour la confirmation de l'original
@@ -1405,6 +1409,9 @@ function appliquerVisuel_(res, prep, json) {
     vu++;
     var sim = borne_(n.similarite, 0, 10);
     if (n.couleurProche === false) sim = Math.min(sim, 4);
+    // 04/12 (demande du user) : reference au logo bien visible -> un autre logo ne ressemble pas, un article uni a peine
+    if (n.logo === 'autre') sim = Math.min(sim, 3);
+    if (n.logo === 'aucun') sim = Math.min(sim, 5);
     // 03/12 : le polo Izac de la page officielle (trouve par Lens) rejete : « exactement le meme modele » est trop dur
     // a juger sur une petite vignette (packshot contre photo portee). Confirme aussi par une forte ressemblance,
     // un peu moins forte sur le site meme de la marque.

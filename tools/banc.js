@@ -1093,6 +1093,16 @@ test("originaux : au-dela de 3, retires (pas rabattus dans les dupes), ceux avec
   assert.strictEqual(r.length, 4, "2 originaux de trop retires, pas rabattus");
 });
 
+test("photos : reference au logo visible -> autre logo 3 au plus, sans logo 5 au plus", () => {
+  const w = monde(() => [200, "ok"]);
+  const res = [0, 1, 2].map(i => ({titre: "Echarpe " + i, garder: true, similarite: 9, url: "https://s" + i + ".fr/x"}));
+  w.ctx.appliquerVisuel_(res, {vus: [0, 1, 2]}, {notes: [
+    {i: 0, similarite: 9, couleurProche: true, memeType: true, memeModele: false, logo: "autre"},
+    {i: 1, similarite: 9, couleurProche: true, memeType: true, memeModele: false, logo: "aucun"},
+    {i: 2, similarite: 9, couleurProche: true, memeType: true, memeModele: false, logo: "meme"}]});
+  assert.deepStrictEqual(res.map(r => r.similarite), [3, 5, 9]);
+});
+
 test("site lent (Zalando Prive) : jamais attendu, ni a la lecture ni a la verification", () => {
   let vus = [];
   const w = monde(url => { vus.push(url); return [200, "<html>ok</html>"]; });
