@@ -1082,6 +1082,17 @@ test("app : le script de index.html se compile (une apostrophe mal placee bloqua
   blocs.forEach(js => new (require("vm").Script)(js));
 });
 
+test("originaux : au-dela de 3, retires (pas rabattus dans les dupes), ceux avec prix d'abord", () => {
+  const w = monde(() => [200, "ok"]);
+  const res = [1, 2, 3, 4, 5].map(i => ({titre: "Echarpe modele " + "abcde"[i - 1] + " laine", marque: "Boss" + i, original: true, prix: i >= 4 ? 50 : 0, url: "https://s" + i + ".fr/x"}))
+    .concat([{titre: "Echarpe noire", marque: "Zara", prix: 20, url: "https://zara.com/e"}]);
+  const r = w.ctx.sansDoublons_(res);
+  const o = r.filter(x => x.original);
+  assert.strictEqual(o.length, 3);
+  assert.ok(o.some(x => x.prix === 50) && o.filter(x => x.prix === 50).length === 2, "les 2 avec prix gardes");
+  assert.strictEqual(r.length, 4, "2 originaux de trop retires, pas rabattus");
+});
+
 test("site lent (Zalando Prive) : jamais attendu, ni a la lecture ni a la verification", () => {
   let vus = [];
   const w = monde(url => { vus.push(url); return [200, "<html>ok</html>"]; });

@@ -1198,6 +1198,11 @@ function liste(rec, filtre, seuil) {
   // 03/12 (demande du user) : aussi dans « Tout » ; et les articles épuisés disparaissent (sauf l'original)
   // 03/12 : les cartes sans photo aussi (impossible de juger la ressemblance)
   if (rec.verifie) l = l.filter(function (r) { return r.original || (r.prix > 0 && r.enStock !== false && !!urlSure(r.image)); });
+  // 04/12 (écharpe BOSS montrée en original ET en dupe) : l'original est déjà en tête de page ; une carte qui a
+  // la même photo qu'un original est ce même article -> pas répété dans les dupes
+  var photosOrig = {};
+  rec.resultats.forEach(function (r) { if (r.original && r.image) photosOrig[r.image] = true; });
+  l = l.filter(function (r) { return !r.original && !(r.image && photosOrig[r.image]); });
   var avecPhoto = function (r) { return r.original || !!urlSure(r.image); };
   return l.filter(avecPhoto).concat(l.filter(function (r) { return !avecPhoto(r); }));
 }

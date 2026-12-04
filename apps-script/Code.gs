@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 verif en parallele';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 originaux sans doublon';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1464,9 +1464,9 @@ function confirmerOriginaux_(res, memes) {
   DIAG_.push({originauxConfirmes: Object.keys(ok).length + '/' + a.length});
 }
 function sansDoublons_(res, produit) {
-  var vus = {}, nbOrig = 0;
+  var vus = {};
   if (produit) res = unSeulOriginal_(res, produit);
-  return res.filter(function (o) {
+  res = res.filter(function (o) {
     if (!o.exact && !o.original) return true;
     // 02/12 : photo de presse (Angelina Jolie) reprise par 3 sites sans prix, titres differents -> meme tuile ;
     // une page a photo exacte sans prix montre la meme image : une seule par marque
@@ -1474,10 +1474,12 @@ function sansDoublons_(res, produit) {
     if (vus[k]) return false;
     vus[k] = true;
     return true;
-  }).map(function (o) {
-    if (o.original && ++nbOrig > ORIGINAUX_MAX) { o.original = false; o.similarite = 9; }
-    return o;
   });
+  // 04/12 (meme echarpe BOSS en original ET en dupe) : au-dela de 3, un original de plus n'est plus rabattu dans les
+  // dupes (c'est le meme article) mais retire ; ceux qui ont un prix passent en premier
+  var origs = res.filter(function (o) { return o.original; });
+  var gardes = origs.filter(function (o) { return o.prix > 0; }).concat(origs.filter(function (o) { return !(o.prix > 0); })).slice(0, ORIGINAUX_MAX);
+  return res.filter(function (o) { return !o.original || gardes.indexOf(o) >= 0; });
 }
 function normMarque_(m) { return String(m || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
 function memeMarque_(ref, cand) {
