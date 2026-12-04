@@ -313,6 +313,7 @@
       </div>
       <div style="text-align:center;"><button class="link" id="revoir-intro">Revoir l'introduction</button></div>
     </details>
+    <div class="muted small" id="mesures-ecran" style="margin-top:16px;word-break:break-all;font-size:0.7rem;"></div>
   </section>
 </main>
 
@@ -466,7 +467,33 @@ document.querySelectorAll('nav button').forEach(function (b) { b.onclick = funct
 function recalerNav() {
   var n = document.querySelector('nav');
   if (!n) return;
+  var avant = n.getBoundingClientRect();
   n.style.display = 'none'; void n.offsetHeight; n.style.display = '';
+  try { recalerNav2(n); } catch (e) {}
+  noterEcran(n, avant);
+}
+// 04/12 (temporaire : barre au milieu de l'écran en défilant, cause inconnue) : 6 dernières mesures de l'écran,
+// affichées en bas de Réglages pour une capture du user juste après le défaut
+var MESURES = [];
+function noterEcran(n, avant) {
+  try {
+    if (!window.navigator.standalone) return;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:100lvh;visibility:hidden;pointer-events:none;';
+    document.body.appendChild(d);
+    var lvh = Math.round(d.getBoundingClientRect().height); d.remove();
+    var r = n.getBoundingClientRect(), vv = window.visualViewport, t = new Date();
+    MESURES.push(('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2) +
+      ' ih' + window.innerHeight + ' lvh' + lvh + ' sc' + screen.height + ' ch' + document.documentElement.clientHeight +
+      ' vv' + (vv ? Math.round(vv.height) + '/' + Math.round(vv.offsetTop) : '-') + ' sy' + Math.round(window.scrollY) +
+      ' av' + Math.round(avant.top) + '-' + Math.round(avant.bottom) + ' ap' + Math.round(r.top) + '-' + Math.round(r.bottom) +
+      ' st' + (n.style.top || '-') + (champActif() ? ' clavier' : ''));
+    if (MESURES.length > 6) MESURES.shift();
+    var el = document.getElementById('mesures-ecran');
+    if (el) el.textContent = 'Mesures écran : ' + MESURES.join(' | ');
+  } catch (e) {}
+}
+function recalerNav2(n) {
   // 03/12 : en défilant, iOS (app installée) affiche la page sur tout l'écran (100lvh = 912) mais place la barre
   // sur une fenêtre de 844 : du contenu passe sous la barre. Barre recalée sur la hauteur visible dans ce cas
   // SEULEMENT (à l'ouverture, 100lvh vaut 844 et rien ne s'affiche plus bas : on ne touche à rien).
