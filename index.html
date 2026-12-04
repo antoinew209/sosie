@@ -999,7 +999,7 @@ function completerSuite(rec, dejaLancee) {
   (dejaLancee ? relire() : appel('suite', [rec.id, d.photo || null], 330000).catch(function (e) {
     if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
     return relire();
-  })).then(garde).catch(function () {
+  }).then(function (v) { return v && v.suite ? relire() : v; /* 04/12 : suite faite en arrière-plan */ })).then(garde).catch(function () {
     if (REC && REC.id === rec.id) REC.suite = false; // suite perdue : on garde les premiers résultats
   }).then(function () {
     SUITE_EN_COURS = '';

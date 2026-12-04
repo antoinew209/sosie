@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 prix brave';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 arriere-plan';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -81,6 +81,7 @@ function handle(body) {
     var fn = FUNCTIONS[body.fn];
     if (typeof fn !== 'function') return {error: 'fonction inconnue: ' + body.fn};
     var args = Array.isArray(body.args) ? body.args : body.args && typeof body.args === 'object' ? [body.args] : [];
+    if (/^(suite|verifier|verifierFin)$/.test(body.fn) && args[0]) appActive_(args[0]);
     return {result: fn.apply(null, args)};
   } catch (err) {
     console.log('[sosie] ERREUR ' + body.fn + ' : ' + String(err && err.stack || err).slice(0, 500));
@@ -143,18 +144,23 @@ var FUNCTIONS = {
           CacheService.getScriptCache().put('suite_' + id1, JSON.stringify({etat: r1.etat, produit: p0}), 3600);
           garde = true;
         } catch (e) { DIAG_.push({suite: 'non gardee : ' + String(e.message || e).slice(0, 80)}); }
-        return classer_(produit, r1, db, {id: id1, suite: garde});
+        return planifierFond_(classer_(produit, r1, db, {id: id1, suite: garde}));
       }
-      return classer_(produit, r1, db);
+      return planifierFond_(classer_(produit, r1, db));
     }
-    return classer_(produit, chercher_(produit, photo || null, db, entiere || null), db);
+    return planifierFond_(classer_(produit, chercher_(produit, photo || null, db, entiere || null), db));
   },
   // 04/12 : 2e phase d'une recherche en deux temps (marque, Brave, assouplissement) ; remplace la 1re dans l'historique
   suite: function (id, photo) {
     CHRONO_ = {};
     DIAG_ = [];
     var cache = CacheService.getScriptCache(), v = cache.get('suite_' + String(id || ''));
-    if (!v) throw new Error('suite introuvable (plus d\'une heure ?)');
+    // 04/12 : la suite peut etre faite par l'app OU en arriere-plan (fondSosie) : la 1re qui arrive la prend
+    if (!v || !prendreSuite_(id)) {
+      var deja = loadDb().recherches.filter(function (x) { return x.id === id; })[0];
+      if (deja) return deja; // faite (ou en cours) ailleurs : l'app relit jusqu'a la fin
+      throw new Error('suite introuvable (plus d\'une heure ?)');
+    }
     var s0 = JSON.parse(v), produit = JSON.parse(s0.produit);
     PHOTO_REF_ = photo || null;
     PRECISION_ = String(produit.precision || '');
@@ -1587,7 +1593,11 @@ function prixParBrave_(rec) {
 }
 function verifierFin_(id) {
   var rec = null, avant = loadDb().recherches.filter(function (x) { return x.id === id; })[0], prixB = {};
-  if (avant && !avant.verifie) { try { prixB = prixParBrave_(avant); } catch (e) { prixB = {}; } }
+  var cacheF = CacheService.getScriptCache();
+  if (avant && !avant.verifie && !cacheF.get('finB_' + id)) {
+    cacheF.put('finB_' + id, '1', 3600); // app et arriere-plan : Brave une seule fois
+    try { prixB = prixParBrave_(avant); } catch (e) { prixB = {}; }
+  }
   avecDb_(function (d) {
     d.recherches.forEach(function (x) {
       if (x.id !== id) return;
@@ -1947,6 +1957,116 @@ function luParGemini_(noms, cache, maint) {
 //    API gratuites de recherche visuelle / de prix, offre gratuite SerpApi
 // ---------------------------------------------------------------------------
 function veilleMensuelle() { veille_(); }
+
+// ---------------------------------------------------------------------------
+// 04/12 (demande du user : la recherche doit se terminer meme quand il quitte l'app) : iPhone met l'app en pause
+// en arriere-plan ; la suite (marque, Brave) et la verification des prix attendaient son retour (34 min vues).
+// Chaque recherche est mise en file ; un declencheur (fondSosie, ~1-2 min plus tard) termine ce que l'app n'a pas
+// fait : suite, verification par morceaux, prix Brave. Si l'app est active sur la recherche, il la laisse faire.
+// ---------------------------------------------------------------------------
+var FOND_DELAI_MS = 90000;     // l'app a 90 s pour commencer elle-meme
+var FOND_BUDGET_MS = 240000;   // une execution d'arriere-plan s'arrete a 4 min (limite 6)
+var FOND_MORCEAU = 3;
+function appActive_(id) { try { CacheService.getScriptCache().put('actif_' + id, String(Date.now()), 900); } catch (e) {} }
+function prendreSuite_(id) {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(10000); } catch (e) { return false; }
+  try {
+    var c = CacheService.getScriptCache(), k = 'suiteEnCours_' + id, v = Number(c.get(k) || 0);
+    if (v && Date.now() - v < 400000) return false;
+    c.put(k, String(Date.now()), 3600);
+    return true;
+  } finally { lock.releaseLock(); }
+}
+function fileFond_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sp = PropertiesService.getScriptProperties(), f = {};
+    try { f = JSON.parse(sp.getProperty('FOND') || '{}'); } catch (e) {}
+    var r = fn(f);
+    sp.setProperty('FOND', JSON.stringify(f));
+    return r;
+  } finally { lock.releaseLock(); }
+}
+function declencherFond_(ms) {
+  try {
+    var deja = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'fondSosie'; });
+    if (deja.length) return;
+    ScriptApp.newTrigger('fondSosie').timeBased().after(ms).create();
+  } catch (e) { console.log('[sosie] FOND declencheur impossible : ' + e); }
+}
+function planifierFond_(rec) {
+  if (!rec || !rec.id || (!rec.suite && !(rec.aVerifier > 0))) return rec;
+  try {
+    var compte = COMPTE_SERP_;
+    fileFond_(function (f) { f[rec.id] = {t: Date.now(), compte: compte}; });
+    declencherFond_(FOND_DELAI_MS);
+  } catch (e) { DIAG_.push({fond: String(e.message || e).slice(0, 80)}); }
+  return rec;
+}
+function fondSosie() {
+  DEBUT_ = Date.now();
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'fondSosie') ScriptApp.deleteTrigger(t); });
+  } catch (e) {}
+  var file = fileFond_(function (f) { return JSON.parse(JSON.stringify(f)); });
+  var ids = Object.keys(file).sort(function (a, b) { return file[a].t - file[b].t; });
+  var finis = [], reste = false, cache = CacheService.getScriptCache();
+  ids.forEach(function (id) {
+    if (Date.now() - DEBUT_ > FOND_BUDGET_MS) { reste = true; return; }
+    if (Date.now() - file[id].t > 3600000) { finis.push(id); return; }
+    var actif = Number(cache.get('actif_' + id) || 0);
+    if (actif && Date.now() - actif < FOND_DELAI_MS) { reste = true; return; } // l'app s'en occupe
+    COMPTE_SERP_ = file[id].compte || '';
+    try {
+      var fait = terminerFond_(id);
+      if (fait) finis.push(id); else reste = true;
+    } catch (e) {
+      console.log('[sosie] FOND ' + id + ' erreur : ' + String(e.message || e).slice(0, 200));
+      finis.push(id);
+    }
+  });
+  var restants = fileFond_(function (f) { finis.forEach(function (id) { delete f[id]; }); return Object.keys(f).length; });
+  if (reste || restants) declencherFond_(60000);
+}
+// rend true quand la recherche est complete (suite faite, prix verifies)
+function terminerFond_(id) {
+  var lire = function () { return loadDb().recherches.filter(function (x) { return x.id === id; })[0]; };
+  var rec = lire();
+  if (!rec) return true;
+  var t0 = Date.now();
+  if (rec.suite) {
+    var cache = CacheService.getScriptCache();
+    if (!cache.get('suite_' + id)) {
+      // etat perdu : on garde les premiers resultats
+      avecDb_(function (d) { d.recherches.forEach(function (x) { if (x.id === id) x.suite = false; }); });
+    } else if (!prendreSuite_(id)) {
+      return false; // en cours ailleurs (l'app) : on repassera
+    } else {
+      var v = cache.get('suite_' + id), s0 = JSON.parse(v), produit = JSON.parse(s0.produit);
+      CHRONO_ = {}; DIAG_ = []; PHOTO_REF_ = null; PRECISION_ = String(produit.precision || '');
+      var db = loadDb();
+      classer_(produit, chercher_(produit, null, db, null, {phase: 2, etat: JSON.parse(s0.etat)}), db, {id: id});
+      cache.remove('suite_' + id);
+    }
+    console.log('[sosie] FOND ' + id + ' suite : ' + (Date.now() - t0) + ' ms');
+    rec = lire();
+  }
+  if (!rec.verifie) {
+    var t1 = Date.now();
+    var urls = rec.resultats.filter(aVerifierApres_).sort(function (a, b) {
+      return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || (b.similarite || 0) - (a.similarite || 0);
+    }).slice(0, VERIF_APRES_MAX).map(function (c) { return c.url; });
+    for (var i = 0; i < urls.length; i += FOND_MORCEAU) {
+      if (Date.now() - DEBUT_ > FOND_BUDGET_MS) return false; // la suite au prochain passage
+      verifierMorceau_(id, urls.slice(i, i + FOND_MORCEAU));
+    }
+    verifierFin_(id);
+    console.log('[sosie] FOND ' + id + ' verification : ' + (Date.now() - t1) + ' ms');
+  }
+  return true;
+}
 
 var VEILLE_REQUETES = [
   'Gemini API free tier Google Search grounding',

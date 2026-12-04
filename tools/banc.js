@@ -46,7 +46,7 @@ function monde(routeur) {
     LockService: {getScriptLock: () => ({waitLock: () => {}, releaseLock: () => {}})},
     ContentService: {createTextOutput: t => ({setMimeType: () => t}), MimeType: {JSON: "json"}},
     ScriptApp: {getProjectTriggers: () => [], deleteTrigger: () => {},
-      newTrigger: () => { const b = {timeBased: () => b, onMonthDay: () => b, atHour: () => b, inTimezone: () => b, create: () => b}; return b; }},
+      newTrigger: () => { const b = {timeBased: () => b, after: () => b, onMonthDay: () => b, atHour: () => b, inTimezone: () => b, create: () => b}; return b; }},
     Logger: {log: () => {}},
     CacheService: {getScriptCache: () => ({get: k => cache[k] == null ? null : cache[k], put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }})}
   };
@@ -1171,6 +1171,42 @@ test("recherche en deux temps : Lens d'abord, Brave et la suite apres, meme rech
   const w2 = monde(base);
   const r3 = w2.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, null, true]}).result;
   assert.ok(r3 && !r3.suite);
+});
+
+test("arriere-plan : app quittee -> le serveur fait seul la suite puis la verification ; app active -> il attend", () => {
+  const base = routeurBase();
+  let nBrave = 0;
+  const w = monde((url, p, o) => {
+    if (url.indexOf("search.brave.com") >= 0) { nBrave++; return [200, {web: {results: [{title: "Jean droit brut Kiabi", url: "https://www.kiabi.com/jean-1.html", description: "Jean droit. 19,99 €"}]}, results: []}]; }
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [1, 2, 3, 4, 5].map(i => (
+      {title: "Jean droit brut " + i, link: "https://www.boutique" + i + ".fr/jean-" + i, source: "Boutique " + i, thumbnail: "https://img/" + i + ".jpg", price: {extracted_value: 30 + i, currency: "EUR"}}))}];
+    if (/boutique\d\.fr/.test(url)) return [200, '<script type="application/ld+json">{"@type":"Product","name":"Jean","offers":{"price":"25","priceCurrency":"EUR"}}</script>'];
+    return base(url, p, o);
+  });
+  w.props.BRAVE_API_KEY = "b"; w.props.SERPAPI_KEY_2 = w.props.SERPAPI_KEY;
+  const photo = {data: "eA==", type: "image/jpeg"};
+  const r1 = w.ctx.handle({key: "k", fn: "trouver", args: [Object.assign({}, PRODUIT, {image: ""}), photo, null, true], compte: 2}).result;
+  assert.strictEqual(r1.suite, true, "r1.suite " + JSON.stringify(r1).slice(0, 300));
+  const file = JSON.parse(w.props.FOND || "{}");
+  assert.ok(file[r1.id], "en file");
+  assert.strictEqual(file[r1.id].compte, "_2", "compte SerpApi de la personne garde");
+  // l'app est active sur la recherche : l'arriere-plan n'y touche pas
+  w.cache["actif_" + r1.id] = String(Date.now());
+  w.ctx.fondSosie();
+  assert.strictEqual(nBrave, 0);
+  assert.ok(JSON.parse(w.props.FOND)[r1.id], "reste en file");
+  // app quittee depuis longtemps : le serveur termine tout
+  w.cache["actif_" + r1.id] = String(Date.now() - 600000);
+  w.ctx.fondSosie();
+  assert.ok(nBrave > 0, "suite faite");
+  const rec = w.ctx.handle({key: "k", fn: "recherche", args: [r1.id]}).result;
+  assert.ok(!rec.suite, "suite finie");
+  assert.strictEqual(rec.verifie, true, "prix verifies " + JSON.stringify(rec.resultats.map(c => [c.url, c.lienVerifie, c.prix])));
+  assert.ok(rec.resultats.some(c => c.prix === 25 && c.prixVerifie), "prix lu en arriere-plan");
+  assert.ok(!JSON.parse(w.props.FOND)[r1.id], "sorti de la file");
+  // l'app revient ensuite et demande la suite : elle recoit la recherche finie, sans erreur
+  const r2 = w.ctx.handle({key: "k", fn: "suite", args: [r1.id, photo]});
+  assert.ok(r2.result && !r2.result.suite, JSON.stringify(r2).slice(0, 200));
 });
 
 test("photos comparees : autre couleur -> 4 au plus, autre type -> ecarte", () => {
