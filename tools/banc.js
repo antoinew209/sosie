@@ -1103,6 +1103,31 @@ test("photos : reference au logo visible -> autre logo 3 au plus, sans logo 5 au
   assert.deepStrictEqual(res.map(r => r.similarite), [3, 5, 9]);
 });
 
+test("verifierFin : extrait Brave qui dit epuise -> carte marquee epuisee, prix garde s'il y en a un", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => {
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
+      {title: "Hugo Boss echarpe grand logo noir", link: "https://www.asos.com/fr/boss/echarpe/prd/123", source: "ASOS"},
+      {title: "Arket echarpe noire laine", link: "https://www.arket.com/fr/p1", source: "Arket"}]}];
+    if (url.indexOf("search.brave.com") >= 0) {
+      const q = decodeURIComponent(url);
+      if (/site:asos\.com/.test(q)) return [200, {web: {results: [{title: "Hugo Boss echarpe grand logo noir | ASOS", url: "https://www.asos.com/fr/boss/echarpe/prd/123", description: "Désolé, cet article est épuisé. Prix : 59,99 €"}]}}];
+      return [200, {web: {results: []}}];
+    }
+    if (url.indexOf("asos.com") >= 0) return [403, ""];
+    return base(url, p);
+  });
+  w.props.BRAVE_API_KEY = "b";
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  const urls = rec.resultats.filter(c => (c.garder || c.presse) && !c.prixVerifie && c.origine !== "shopping" && c.lienVerifie === undefined).map(c => c.url);
+  w.ctx.handle({key: "k", fn: "verifier", args: [rec.id, urls]});
+  const fin = w.ctx.handle({key: "k", fn: "verifierFin", args: [rec.id]}).result;
+  const asos = fin.resultats.find(x => /asos/.test(x.url));
+  assert.strictEqual(asos.enStock, false, JSON.stringify(asos));
+  assert.strictEqual(asos.prix, 59.99);
+  assert.ok(asos.pageBloquee);
+});
+
 test("verifierFin : prix des pages bloquees lu dans l'extrait Brave (4 cartes au plus, compte)", () => {
   const base = routeurBase();
   let qBrave = [];

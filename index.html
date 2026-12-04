@@ -107,6 +107,7 @@
   .badge{font-size:0.8rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;display:inline-block;}
   .badge.gain{background:var(--gain-light);color:var(--gain);}
   .badge.perte{background:var(--perte-light);color:var(--perte);}
+  .epuise{color:var(--perte);font-weight:700;}
   .badge.lu{background:var(--lu-light);color:var(--lu-txt);}
   .badge.warn{background:var(--warn-light);color:var(--warn);}
   .conseil{background:var(--accent-light);border-radius:12px;padding:11px 13px;font-size:0.9rem;margin-bottom:12px;line-height:1.4;}
@@ -1102,7 +1103,12 @@ function ligneTemps(rec) {
 // ---------------------------------------------------------------------------
 function libSim(n) { return n >= 8 ? 'Quasi identique' : n >= 6 ? 'Très ressemblant' : n >= 4 ? 'Assez proche' : 'Style différent'; }
 function libQual(n) { return n >= 8 ? 'Excellente qualité' : n >= 6 ? 'Bonne qualité' : n >= 4 ? 'Qualité correcte' : 'Qualité basique'; }
-function prixAff(r) { return (r.prix > 0 && !r.prixVerifie ? '~' : '') + prixTxt(r.prix, r.devise); }
+// 04/12 (demande du user) : un article épuisé garde son prix, avec « épuisé » à côté ; site qui ne laisse pas lire son prix -> le dire
+function prixAff(r) {
+  var ep = r.enStock === false;
+  if (!(r.prix > 0)) return ep ? 'Épuisé' : r.pageBloquee ? 'prix sur le site' : 'prix ?';
+  return (!r.prixVerifie ? '~' : '') + prixTxt(r.prix, r.devise) + (ep ? ' · <span class="epuise">épuisé</span>' : '');
+}
 function avisTxt(a) {
   var m = String(a || '').match(/([\d.]+)\/5\s*\((\d+)/);
   return m ? '★ ' + String(m[1]).replace('.', ',') + ' · ' + m[2] + ' avis' : '';
@@ -1363,7 +1369,8 @@ function ouvrirFiche(r) {
   else if (niv === 2) lignes.push('📦 Livré au Luxembourg');
   else if (niv === 1) lignes.push('📦 Sans doute livré au Luxembourg (à vérifier)');
   if (estOccasion(r)) lignes.push('♻️ Seconde main');
-  if (r.enStock === false) lignes.push('⚠️ Peut-être épuisé');
+  if (r.enStock === false) lignes.push(r.prixVerifie || r.prixExtrait ? '⛔ Épuisé sur ce site' : '⚠️ Peut-être épuisé');
+  else if (r.pageBloquee && !r.prixVerifie) lignes.push('🔒 Ce site ne laisse pas lire son prix ni son stock : à voir sur le site');
   if (r.prix > 0 && !r.prixVerifie) lignes.push('~ Prix indicatif, à confirmer sur le site');
   if (PREFS.taille) lignes.push('📏 Vérifie qu\'il existe en ' + esc(PREFS.taille));
   $('feuille').innerHTML =
@@ -1419,7 +1426,7 @@ function basculerFavori(r) {
     toast('Retiré des coups de cœur');
   } else {
     var champs = ['titre', 'marque', 'marchand', 'prix', 'devise', 'prixVerifie', 'image', 'url', 'economie', 'lu', 'livraison',
-      'similarite', 'qualite', 'qualiteConnue', 'composition', 'raison', 'avis', 'note', 'occasion', 'enStock', 'garder', 'original'];
+      'similarite', 'qualite', 'qualiteConnue', 'composition', 'raison', 'avis', 'note', 'occasion', 'enStock', 'garder', 'original', 'pageBloquee', 'prixExtrait'];
     var f = {id: id, ajoute: new Date().toISOString().slice(0, 10), pour: r.pour || (REC && REC.produit && REC.produit.nom) || ''};
     champs.forEach(function (k) { if (r[k] !== undefined) f[k] = r[k]; });
     FAVORIS.unshift(f);
