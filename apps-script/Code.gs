@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 deux temps';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 deux temps photo';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -133,9 +133,10 @@ var FUNCTIONS = {
     var t = Date.now(), db = loadDb();
     chrono_('drive', t);
     // 04/12 : en deux temps (pas pour une piece de tenue) : premiers resultats tout de suite, « suite » ensuite
-    if (rapide && !entiere) {
+    // 04/12 : aussi avec la photo entiere (photo d'une seule piece : l'app l'envoie pour la recherche par image)
+    if (rapide) {
       var p0 = JSON.stringify(produit);
-      var r1 = chercher_(produit, photo || null, db, null, {phase: 1});
+      var r1 = chercher_(produit, photo || null, db, entiere || null, {phase: 1});
       if (r1.etat) {
         var id1 = Utilities.getUuid().slice(0, 8), garde = false;
         try {
@@ -546,6 +547,7 @@ function chercher_(produit, photo, db, entiere, o) {
     var et = o.etat || {};
     cands = et.cands || []; indicesImage = et.indices || []; shoppingOk = !!et.shoppingOk;
     servis = servisAvant = Number(et.servis) || 0;
+    if (et.entiere) entiere = true; // pas d'assouplissement Shopping, comme en une fois
     notes = (et.notes || []).slice(); sources = (et.sources || []).slice();
   }
   try {
@@ -624,9 +626,9 @@ function chercher_(produit, photo, db, entiere, o) {
     if (lensEchec) throw new Error('Google Lens n\'a rien renvoyé pour cette photo (raté passager de Google). Relance la recherche dans une minute.');
     // 04/12 : 1re phase -> on rend deja ce qu'on a (s'il y a de quoi montrer), la suite viendra par « suite »
     if (phase === 1) {
-      var etat = JSON.stringify({cands: cands, indices: indicesImage, shoppingOk: shoppingOk, servis: servis, notes: notes, sources: sources});
+      var etat = JSON.stringify({cands: cands, indices: indicesImage, shoppingOk: shoppingOk, servis: servis, notes: notes, sources: sources, entiere: !!entiere});
       for (var nk = cands.length; etat.length > 90000 && nk > 10; nk -= 10) { // cache Apps Script : 100 Ko par valeur
-        etat = JSON.stringify({cands: cands.slice(0, nk - 10), indices: indicesImage, shoppingOk: shoppingOk, servis: servis, notes: notes, sources: sources});
+        etat = JSON.stringify({cands: cands.slice(0, nk - 10), indices: indicesImage, shoppingOk: shoppingOk, servis: servis, notes: notes, sources: sources, entiere: !!entiere});
       }
       var r1 = finRecolte_(JSON.parse(etat).cands, produit, notes.slice(), sources.slice(), true, pays);
       if (r1.candidats.length >= PHASE1_MIN) { r1.etat = etat; return r1; }

@@ -656,7 +656,7 @@ function chercherUn(entree, photo, visible, budget, entiere) {
   var mesure = setInterval(function () { DUREES.recherche = Date.now() - t0; }, 500);
   var etape1 = setTimeout(function () { etape(1); }, 4000);
   var jeton = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0, precision: entree.precision || '', rapide: !entiere,
+  var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0, precision: entree.precision || '', rapide: !visible, // 04/12 : pas pour les pièces d'une tenue
     photoDeEntree: !!photo && photo === entree.photo, entiereDeContexte: !!entiere && entiere === entree.contexte};
   var args = [entree, o.photoDeEntree ? null : photo, o.entiereDeContexte ? null : (entiere || null), o];
   return appel('analyserTrouver', args, 330000).catch(function (e) {
