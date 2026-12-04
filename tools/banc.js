@@ -48,7 +48,7 @@ function monde(routeur) {
     ScriptApp: {getProjectTriggers: () => [], deleteTrigger: () => {},
       newTrigger: () => { const b = {timeBased: () => b, after: () => b, onMonthDay: () => b, atHour: () => b, inTimezone: () => b, create: () => b}; return b; }},
     Logger: {log: () => {}},
-    CacheService: {getScriptCache: () => ({get: k => cache[k] == null ? null : cache[k], put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }})}
+    CacheService: {getScriptCache: () => ({get: k => cache[k] == null ? null : cache[k], put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }, getAll: ks => { const o = {}; ks.forEach(k => { if (cache[k] != null) o[k] = cache[k]; }); return o; }})}
   };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
@@ -167,6 +167,25 @@ test("analyser : modele sature -> modele suivant", () => {
   const {ctx} = monde(routeurBase({gemini: (p) => (n++ === 0 ? [503, {error: {message: "high demand"}}] : null)}));
   const p = ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean droit brut"}]}).result;
   assert.strictEqual(p.categorie, "jean");
+});
+
+test("modele sature : passe en dernier 5 min (plus re-essaye a chaque appel), echecs repartis ensemble", () => {
+  const vus = [];
+  const w = monde(routeurBase({gemini: (p) => { vus.push(p.model); return p.model === "gemini-3.5-flash-lite" ? [503, {error: {message: "high demand"}}] : null; }}));
+  w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean droit brut"}]});
+  assert.strictEqual(vus[0], "gemini-3.5-flash-lite");
+  assert.ok(w.cache["sature_gemini-3.5-flash-lite"], "sature note");
+  vus.length = 0;
+  const p = w.ctx.handle({key: "k", fn: "analyser", args: [{texte: "jean droit brut"}]}).result;
+  assert.strictEqual(p.categorie, "jean");
+  assert.strictEqual(vus[0], "gemini-3.6-flash", vus.join(","));
+  assert.ok(vus.indexOf("gemini-3.5-flash-lite") < 0, vus.join(","));
+  // en parallele : 1re vague sur 3.5-lite (si non sature) -> 503 -> 2e vague ensemble sur 3.6
+  delete w.cache["sature_gemini-3.5-flash-lite"];
+  vus.length = 0;
+  const r = w.ctx.appelsIA_([1, 2, 3].map(i => ({modeles: w.ctx.GEMINI_MODELES, texte: "Dis " + i})));
+  assert.ok(r.every(x => x && !x.erreur), JSON.stringify(r).slice(0, 200));
+  assert.strictEqual(vus.join(","), "gemini-3.5-flash-lite,gemini-3.5-flash-lite,gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.6-flash,gemini-3.6-flash");
 });
 
 test("analyser : rien a analyser -> erreur claire", () => {

@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 epuise';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 ia saturee';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -2255,25 +2255,47 @@ function sortieIA_(o, m, corps) {
 }
 // 03/12 (temps de reponse) : plusieurs appels IA EN MEME TEMPS (1er modele de chacun) ; un appel en echec
 // repart seul par appelIA_ (modeles suivants, nouvel essai). Rend, pour chacun, la sortie ou {erreur}.
+// 04/12 (temps : classement de 42 a 124 s sous surcharge) : un modele qui vient de repondre 503 passe en dernier
+// pendant SATURE_MS (au lieu d'etre re-essaye a chaque appel : 503 rendus en 13 a 35 s) ; et les appels en echec
+// repartent ENSEMBLE sur le modele suivant, plus un par un.
+var SATURE_MS = 300000;
+function noteSature_(m) { try { CacheService.getScriptCache().put('sature_' + m, String(Date.now()), Math.round(SATURE_MS / 1000)); } catch (e) {} }
+function ordreModeles_(modeles) {
+  var c = CacheService.getScriptCache(), sat = {};
+  try { var v = c.getAll(modeles.map(function (m) { return 'sature_' + m; })); modeles.forEach(function (m) { if (v['sature_' + m]) sat[m] = 1; }); } catch (e) {}
+  return modeles.filter(function (m) { return !sat[m]; }).concat(modeles.filter(function (m) { return sat[m]; }));
+}
 function appelsIA_(liste) {
   var cle = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
   if (!cle) return liste.map(function () { return {erreur: new Error('IA non configuree')}; });
-  var t0 = Date.now(), reps = [];
-  try {
-    reps = UrlFetchApp.fetchAll(liste.map(function (o) {
-      var req = reqGemini_(cle, o.modeles[0], {entree: entreeIA_(o), systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max, reflexion: o.reflexion});
-      req.url = req.url; return req;
-    }));
-  } catch (e) { reps = []; }
-  return liste.map(function (o, k) {
+  var res = liste.map(function () { return null; });
+  var essais = liste.map(function (o) { return ordreModeles_(o.modeles); });
+  // 2 vagues en parallele : 1er modele de chacun, puis le suivant pour ceux qui ont echoue
+  for (var vague = 0; vague < 2; vague++) {
+    var idx = [];
+    liste.forEach(function (o, k) { if (!res[k] && essais[k][vague]) idx.push(k); });
+    if (!idx.length) break;
+    var t0 = Date.now(), reps = [];
     try {
-      if (reps[k]) {
-        var r = lireRepGemini_(reps[k], t0);
-        console.log('[sosie] gemini ' + o.modeles[0] + ' HTTP ' + r.code + ' en ' + r.ms + ' ms (parallele)');
-        var out = r.code === 200 ? sortieIA_(o, o.modeles[0], r.corps) : null;
-        if (out) return out;
-      }
-    } catch (e) {}
+      reps = UrlFetchApp.fetchAll(idx.map(function (k) {
+        var o = liste[k];
+        return reqGemini_(cle, essais[k][vague], {entree: entreeIA_(o), systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max, reflexion: o.reflexion});
+      }));
+    } catch (e) { reps = []; }
+    idx.forEach(function (k, j) {
+      var m = essais[k][vague];
+      try {
+        if (!reps[j]) return;
+        var r = lireRepGemini_(reps[j], t0);
+        console.log('[sosie] gemini ' + m + ' HTTP ' + r.code + ' en ' + r.ms + ' ms (parallele)');
+        if (r.code === 503 || r.code === 500) noteSature_(m);
+        var out = r.code === 200 ? sortieIA_(liste[k], m, r.corps) : null;
+        if (out) res[k] = out;
+      } catch (e) {}
+    });
+  }
+  return liste.map(function (o, k) {
+    if (res[k]) return res[k];
     try { return appelIA_(o); } catch (e2) { return {erreur: e2}; }
   });
 }
@@ -2281,18 +2303,18 @@ function appelIA_(o) {
   var cle = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
   if (!cle) throw new Error('IA non configuree (cle GEMINI_API_KEY absente du script)');
   var entree = entreeIA_(o);
-  var trace = [], quota = 0, sature = 0;
+  var trace = [], quota = 0, sature = 0, modeles = ordreModeles_(o.modeles);
   for (var tour = 0; tour < 2; tour++) {
     if (tour) Utilities.sleep(2000);
-    for (var i = 0; i < o.modeles.length; i++) {
-      var m = o.modeles[i];
+    for (var i = 0; i < modeles.length; i++) {
+      var m = modeles[i];
       var r = requeteGemini_(cle, m, {entree: entree, systeme: o.systeme, outils: o.outils, schema: o.schema, max: o.max, reflexion: o.reflexion});
       var code = r.code;
       trace.push(m.replace('gemini-', '') + ' ' + code);
       console.log("[sosie] gemini " + m + " HTTP " + code + " en " + r.ms + " ms" + (r.msg ? " : " + r.msg : ""));
       if (code === 404) continue;
       if (code === 429) { quota++; continue; }
-      if (code === 503 || code === 500 || code === 0) { sature++; continue; }
+      if (code === 503 || code === 500 || code === 0) { sature++; if (code) noteSature_(m); continue; }
       if (code === 400 && /api key/i.test(r.msg) || code === 401 || code === 403) throw new Error('cle Gemini refusee (' + code + (r.msg ? ' : ' + r.msg : '') + ')');
       if (code === 400 && o.outils) continue; // outil refuse par ce modele : suivant
       if (code !== 200) throw new Error('service IA indisponible (' + m + ' ' + code + (r.msg ? ' : ' + r.msg : '') + ')');
