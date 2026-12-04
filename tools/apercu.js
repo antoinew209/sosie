@@ -35,6 +35,9 @@ const mock = `function appel(fn, args) {
     detecter: {visages: [[40, 380, 160, 520]], pieces: [{nom: "veste en jean bleu", categorie: "veste", box: [100, 200, 450, 800]}, {nom: "jean droit brut", categorie: "jean", box: [450, 300, 900, 700]}, {nom: "sac cabas camel", categorie: "sac", box: [400, 650, 620, 900]}]},
     reglages: D.ETAT, supprimer: D.ETAT, veille: D.ETAT}[fn];
   if ((fn === "trouver" || fn === "analyserTrouver") && /vide/.test(JSON.stringify(args))) r = {id: "", vide: true, date: "2026-12-02T10:00", produit: D.PRODUIT, resultats: [], conseil: "", sources: ["Google Shopping (0)", "Google Shopping elargi (0)"], notes: ["Google Lens non lance : pas d'image de l'article (le site bloque la lecture de sa page). Ajoute une capture du vetement seul pour l'activer.", "Requete Shopping utilisee : « pull alpaga marron glace col rond »."], aVerifier: 0, chrono: {lensShopping: 3100, drive: 800}};
+  if (fn === "verifier" && Array.isArray(args[1])) r = {id: args[0], maj: D.REC.resultats.filter(function (c) { return args[1].indexOf(c.url) >= 0; }).map(function (c) { return Object.assign({}, c, {prix: 42, prixVerifie: true, lienVerifie: true}); })};
+  if (fn === "verifierFin") r = Object.assign({}, D.REC, {verifie: true, aVerifier: 0});
+  (window.__appels = window.__appels || []).push(fn + (fn === "verifier" ? " " + JSON.stringify(args[1] || null) : ""));
   var d = {analyser: 900, trouver: 1500, analyserTrouver: 2400, verifier: 1500, suite: 3000}[fn] || 150;
   return new Promise(function (ok) { setTimeout(function () { ok(JSON.parse(JSON.stringify(r))); }, d); });
 }

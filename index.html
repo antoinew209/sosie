@@ -1014,7 +1014,36 @@ function verifierPrix() {
   if (!rec || !rec.id || rec.verifie || !(rec.aVerifier > 0) || VERIF_EN_COURS === rec.id) return;
   VERIF_EN_COURS = rec.id;
   rendreResultat();
-  appel('verifier', [rec.id], 120000).then(function (v) {
+  verifierEnParallele(rec);
+}
+// 04/12 (prix manquants) : un site qui ne répond jamais bloquait tout un lot de 12 pages jusqu'à la coupure du serveur
+// (6 min). Maintenant : 2 pages par appel, 6 appels à la fois ; un appel qui traîne est abandonné (ses 2 pages
+// restent non vérifiées), les autres prix arrivent au fil de l'eau.
+var VERIF_PAR_APPEL = 2, VERIF_SIMULTANES = 6, VERIF_MAX_APP = 24, VERIF_DELAI = 50000;
+function aVerifierApp(c) { return (c.garder || c.presse) && !c.prixVerifie && c.origine !== 'shopping' && c.lienVerifie === undefined; }
+function verifierEnParallele(rec) {
+  var urls = (rec.resultats || []).filter(aVerifierApp).sort(function (a, b) {
+    return (b.presse ? 1 : 0) - (a.presse ? 1 : 0) || (b.similarite || 0) - (a.similarite || 0);
+  }).slice(0, VERIF_MAX_APP).map(function (c) { return c.url; });
+  var morceaux = [];
+  for (var i = 0; i < urls.length; i += VERIF_PAR_APPEL) morceaux.push(urls.slice(i, i + VERIF_PAR_APPEL));
+  var rendu = 0;
+  var suivant = function () {
+    var m = morceaux.shift();
+    if (!m) return Promise.resolve();
+    return appel('verifier', [rec.id, m], VERIF_DELAI).then(function (r) {
+      if (!REC || REC.id !== rec.id || !r || !r.maj) return;
+      var parUrl = {};
+      r.maj.forEach(function (c) { parUrl[c.url] = c; });
+      REC.resultats = REC.resultats.map(function (c) { return parUrl[c.url] || c; });
+      clearTimeout(rendu); rendu = setTimeout(rendreResultat, 300);
+    }, function () {}).then(suivant);
+  };
+  var fils = [];
+  for (var k = 0; k < VERIF_SIMULTANES; k++) fils.push(suivant());
+  Promise.all(fils).then(function () {
+    return appel('verifierFin', [rec.id], 60000);
+  }).then(function (v) {
     if (!REC || REC.id !== v.id) return;
     v.dejaVu = REC.dejaVu; v.tempsApp = REC.tempsApp;
     if (REC.produit.budget) v.produit.budget = REC.produit.budget;

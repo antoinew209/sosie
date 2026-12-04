@@ -53,7 +53,7 @@ function monde(routeur) {
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
   ctx.SEUIL_CANDIDATS = 0; // par defaut pas d assouplissement ; les tests d assouplissement le remettent a 20
-  return {ctx, props, appels, fichiers, lots, drive};
+  return {ctx, props, appels, fichiers, lots, drive, cache};
 }
 
 // --- reponses simulees -------------------------------------------------------
@@ -358,6 +358,33 @@ test("verifier : prix des pages lus APRES l'affichage, enregistres, chronometre"
   while (!v2.verifie && n < 10) { v2 = w.ctx.handle({key: "k", fn: "verifier", args: [rec2.id]}).result; n++; }
   assert.strictEqual(v2.verifie, true);
   assert.strictEqual(v2.resultats.find(x => /arket/.test(x.url)).prix, 59);
+});
+
+test("verifier par morceaux (app en parallele) : chaque morceau ecrit ses cartes, puis verifierFin ; site muet ecarte", () => {
+  const base = routeurBase();
+  const w = monde((url, p) => {
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
+      {title: "Asos Design jean droit", link: "https://www.asos.com/fr/jean/123", source: "ASOS"},
+      {title: "Mango jean droit", link: "https://shop.mango.com/fr/jean/9", source: "Mango"},
+      {title: "Arket jean droit", link: "https://www.arket.com/fr/p1", source: "Arket"}]}];
+    if (url.indexOf("arket.com") >= 0) return [200, '<script type="application/ld+json">{"@type":"Product","name":"Jean","offers":{"price":"59","priceCurrency":"EUR"}}</script>'];
+    return base(url, p);
+  });
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  const urls = rec.resultats.filter(c => (c.garder || c.presse) && !c.prixVerifie && c.origine !== "shopping" && c.lienVerifie === undefined).map(c => c.url);
+  assert.ok(urls.some(u => /arket/.test(u)));
+  // un site reste « en cours d'ouverture » depuis 2 min (execution coupee) : il n'est plus ouvert
+  w.cache["vp_asos.com"] = String(Date.now() - 120000);
+  const nAvant = w.appels.length;
+  const r = w.ctx.handle({key: "k", fn: "verifier", args: [rec.id, urls]}).result;
+  assert.ok(!w.appels.slice(nAvant).some(a => /asos\.com/.test(a.url)), "asos muet pas rouvert");
+  assert.strictEqual(r.maj.find(x => /arket/.test(x.url)).prix, 59);
+  let relu = w.ctx.handle({key: "k", fn: "recherche", args: [rec.id]}).result;
+  assert.strictEqual(relu.resultats.find(x => /arket/.test(x.url)).prix, 59, "ecrit par le morceau");
+  assert.ok(!relu.verifie);
+  const fin = w.ctx.handle({key: "k", fn: "verifierFin", args: [rec.id]}).result;
+  assert.strictEqual(fin.verifie, true);
+  assert.strictEqual(fin.resultats.find(x => /arket/.test(x.url)).prix, 59);
 });
 
 test("analyser : chronometre page + IA renvoye", () => {

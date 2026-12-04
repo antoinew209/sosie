@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 page illisible';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 verif en parallele';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -197,7 +197,9 @@ var FUNCTIONS = {
     return v ? JSON.parse(v) : null;
   },
   // verification des prix sur les pages marchandes, lancee par l'app APRES l'affichage des resultats
-  verifier: function (id) { return verifierRecherche_(id); },
+  // 04/12 : l'app envoie la verification par petits morceaux en parallele (urls), puis « verifierFin »
+  verifier: function (id, urls) { return Array.isArray(urls) ? verifierMorceau_(id, urls) : verifierRecherche_(id); },
+  verifierFin: function (id) { return verifierFin_(id); },
   recherche: function (id) {
     var r = loadDb().recherches.filter(function (x) { return x.id === id; })[0];
     if (!r) throw new Error('recherche introuvable');
@@ -1502,6 +1504,47 @@ function reprendPresse_(c) {
   }
   delete c.presseOriginal;
 }
+// 04/12 (prix manquants : un lot de 12 pages coupe a 6 min par un seul site muet) : l'app envoie 2 pages par
+// appel, plusieurs appels en parallele, et abandonne celui qui traine ; chaque morceau ecrit ses cartes seulement.
+function verifierMorceau_(id, urls) {
+  CHRONO_ = {};
+  var t = Date.now(), db = loadDb(), rec = db.recherches.filter(function (x) { return x.id === id; })[0];
+  if (!rec) throw new Error('recherche introuvable');
+  var voulues = {};
+  urls.slice(0, 4).forEach(function (u) { voulues[u] = true; });
+  var cibles = rec.resultats.filter(function (c) { return voulues[c.url] && aVerifierApres_(c); });
+  var aOuvrir = cibles.map(function (c) { return c.url; }).filter(function (u) { return !hoteLent_(u); });
+  marqueOuverture_(aOuvrir, true);
+  verifierPages_(cibles, function () { return true; }, cibles.length);
+  marqueOuverture_(aOuvrir, false);
+  cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; reprendPresse_(c); economie_(c, rec.produit); });
+  var parUrl = {};
+  cibles.forEach(function (c) { parUrl[c.url] = c; });
+  avecDb_(function (d) {
+    d.recherches.forEach(function (x) {
+      if (x.id !== id) return;
+      x.resultats = x.resultats.map(function (c) { return parUrl[c.url] && c.lienVerifie === undefined ? parUrl[c.url] : c; });
+      x.verifiees = (x.verifiees || 0) + cibles.length;
+    });
+  });
+  chrono_('verifLot', t);
+  return {id: id, maj: cibles, ms: Date.now() - t};
+}
+// fin de la verification par morceaux : pages presse non ouvertes montrees, recherche marquee verifiee
+function verifierFin_(id) {
+  var rec = null;
+  avecDb_(function (d) {
+    d.recherches.forEach(function (x) {
+      if (x.id !== id) return;
+      x.resultats.forEach(function (c) { if (c.presse && c.lienVerifie === undefined) { c.lienVerifie = false; c.pageBloquee = true; reprendPresse_(c); } });
+      x.verifie = true;
+      x.aVerifier = 0;
+      rec = x;
+    });
+  });
+  if (!rec) throw new Error('recherche introuvable');
+  return rec;
+}
 function verifierRecherche_(id) {
   CHRONO_ = {};
   var t = Date.now(), db = loadDb(), rec = db.recherches.filter(function (x) { return x.id === id; })[0];
@@ -2133,7 +2176,22 @@ function hoteLent_(u) {
   var h = hote_(u);
   if (!h) return false;
   if (SITES_LENTS.test(h)) return true;
-  try { return !!CacheService.getScriptCache().get('lent_' + h); } catch (e) { return false; }
+  try {
+    var c = CacheService.getScriptCache();
+    if (c.get('lent_' + h)) return true;
+    // 04/12 : page ouverte il y a plus de 90 s sans retour = l'execution a ete coupee en l'attendant
+    var v = Number(c.get('vp_' + h) || 0);
+    if (v && Date.now() - v > 90000) { c.put('lent_' + h, '1', 21600); return true; }
+  } catch (e) {}
+  return false;
+}
+// 04/12 : sites en cours d'ouverture, pour reperer celui qui ne repond jamais (Apps Script ne sait pas limiter
+// l'attente d'une page, et les journaux d'une execution coupee sont perdus)
+function marqueOuverture_(urls, oui) {
+  try {
+    var c = CacheService.getScriptCache();
+    urls.forEach(function (u) { var h = hote_(u); if (!h) return; if (oui) c.put('vp_' + h, String(Date.now()), 900); else c.remove('vp_' + h); });
+  } catch (e) {}
 }
 function noteLent_(u) {
   var h = hote_(u);
@@ -2338,7 +2396,7 @@ function loadDb() {
 // Lecture-modification-ecriture sous verrou (les recherches longues ne tiennent pas le verrou).
 function avecDb_(fn) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(45000); // 04/12 : verification en parallele -> plusieurs ecritures a la suite
   try {
     var db = loadDb();
     fn(db);
