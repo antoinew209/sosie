@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 sites lents';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 page illisible';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -332,9 +332,10 @@ function analyser_(e) {
   if (!url && !texte && !photo) throw new Error('colle un lien, ajoute une photo ou decris l\'article');
   compteJour_(true);
 
-  var infos = {}, lu = false, lecture = null;
+  var infos = {}, lu = false, lecture = null, page = null;
   if (url) {
-    var tp = Date.now(), page = lirePage_(url);
+    var tp = Date.now();
+    page = lirePage_(url);
     chrono_('page', tp);
     if (page.ok) {
       infos = infosPage_(page.html);
@@ -368,6 +369,13 @@ function analyser_(e) {
   }
 
   var r, p, ti = Date.now(), methode = 'gemini';
+  // 04/12 (Zalando Prive : une echarpe cherchee comme « vetement mode q00 ») : page illisible, ni photo ni texte, et
+  // une adresse faite de codes -> on ne devine pas l'article, on demande une capture
+  var motsUtiles = indices.filter(function (m) { return !/\d/.test(m); });
+  var sansIndice = url && !lu && !texte && !photo && !motsUtiles.length;
+  var refus = 'je n\'arrive pas a lire cette page (' + hote_(url) + ' la ferme aux robots) et son adresse ne dit pas ce ' +
+    'qu\'est l\'article. Fais une capture d\'ecran de l\'article et utilise « Rechercher a partir d\'une image », ou decris-le.';
+  if (sansIndice && page && page.lent) throw new Error(refus); // site qui ne repond pas : Gemini y resterait bloque 3 min
   if (url && !lu) {
     // page fermee aux robots : Gemini la lit avec son outil de lecture d'URL (gratuit)
     try {
@@ -378,7 +386,7 @@ function analyser_(e) {
       if (p) methode = 'gemini-url';
     } catch (err) { p = null; }
     // sans page ni texte ni photo, les mots de l'adresse suffisent souvent (« pull joseph marron glace »)
-    if (!p && !texte && !photo && !indices.length) throw new Error('le site refuse la lecture de sa page : ajoute une capture d\'ecran ou une description');
+    if (!p && sansIndice) throw new Error(refus);
   }
   if (!p) {
     r = appelIA_({modeles: modelesIa, reflexion: photo ? 'low' : '', systeme: SYS_ANALYSE, images: images, schema: SCHEMA_PRODUIT, texte: consigne.join('\n\n')});
@@ -2162,7 +2170,7 @@ function lirePage_(url) {
   return r;
 }
 // Nom du modele et couleur dans l'adresse : /fr-fr/product/pull-joseph/marron-glace -> pull joseph, marron glace
-var MOTS_ADRESSE_VIDES = /^(product|products|produit|produits|p|item|items|shop|e-shop|eshop|boutique|collection|collections|catalog|catalogue|article|articles|fr|en|de|lu|be|femme|homme|women|men|w|m)$/i;
+var MOTS_ADRESSE_VIDES = /^(campaigns?|campagnes?|ventes?|sales?|product|products|produit|produits|p|item|items|shop|e-shop|eshop|boutique|collection|collections|catalog|catalogue|article|articles|fr|en|de|lu|be|femme|homme|women|men|w|m)$/i;
 function indicesUrl_(url) {
   if (!url) return [];
   var chemin = String(url).replace(/^https?:\/\/[^\/]+/i, '').split(/[?#]/)[0];

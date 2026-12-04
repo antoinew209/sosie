@@ -1040,6 +1040,14 @@ test("verification : une adresse introuvable ne fait pas rouvrir les pages une p
   assert.ok(w.lots.length <= 7, "lots : " + w.lots.length); // coupe en deux, pas 8 appels un par un
 });
 
+test("page illisible sans photo ni texte, adresse en codes : pas d'article devine, demande une capture", () => {
+  let gem = 0;
+  const w = monde(url => { if (/generativelanguage/.test(url)) gem++; return [200, "<html>ok</html>"]; });
+  const r = w.ctx.handle({key: "k", fn: "analyser", args: [{url: "https://www.zalando-prive.fr/campaigns/ZZO4T4K/articles/ZZO3EEK00-Q00"}]});
+  assert.ok(/ferme aux robots/.test(r.error || ""), JSON.stringify(r).slice(0, 300));
+  assert.strictEqual(gem, 0);
+});
+
 test("site lent (Zalando Prive) : jamais attendu, ni a la lecture ni a la verification", () => {
   let vus = [];
   const w = monde(url => { vus.push(url); return [200, "<html>ok</html>"]; });
