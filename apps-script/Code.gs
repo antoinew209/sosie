@@ -24,7 +24,7 @@
  *    -> copier l'URL /exec dans EXEC de index.html.
  */
 
-var VERSION = '2026-12-04 secours 3.6';  // affichee dans l'app : confirme que le bon code est deploye
+var VERSION = '2026-12-04 prix brave';  // affichee dans l'app : confirme que le bon code est deploye
 var DB_FOLDER_NAME = 'Sosie';
 var DB_FILE_NAME = 'db.json';
 var TZ = 'Europe/Luxembourg';
@@ -1543,11 +1543,57 @@ function verifierMorceau_(id, urls) {
   return {id: id, maj: cibles, ms: Date.now() - t};
 }
 // fin de la verification par morceaux : pages presse non ouvertes montrees, recherche marquee verifiee
+// 04/12 (accord du user, « quitte a limiter le nombre de resultats ») : apres la verification, les meilleures cartes
+// toujours sans prix (site qui bloque, page sans prix lisible) : prix cherche dans l'extrait Brave de leur page,
+// 1 requete par carte, PRIX_BRAVE_MAX au plus. Les cartes restees sans prix sont cachees comme avant.
+var PRIX_BRAVE_MAX = 4;
+function motsTitre_(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/).filter(function (m) { return m.length >= 3; });
+}
+function prixParBrave_(rec) {
+  var b = braveDispo_();
+  if (!b.cle) return {};
+  var cartes = rec.resultats.filter(function (c) {
+    return c.garder && !(c.prix > 0) && c.lienVerifie !== undefined && c.url && hote_(c.url);
+  }).sort(function (a, c) { return (c.original ? 1 : 0) - (a.original ? 1 : 0) || (c.similarite || 0) - (a.similarite || 0); })
+    .slice(0, Math.min(PRIX_BRAVE_MAX, Math.max(0, b.reste)));
+  if (!cartes.length) return {};
+  var t = Date.now();
+  var reps = braveLot_(b.cle, cartes.map(function (c) {
+    return motsTitre_(c.titre).slice(0, 8).join(' ') + ' site:' + hote_(c.url);
+  }), (rec.produit || {}).pays);
+  var trouves = {}, journal = [];
+  cartes.forEach(function (c, k) {
+    var r = reps[k] || {}, mots = motsTitre_(c.titre), prix = 0;
+    ((((r.o || {}).web || {}).results) || []).some(function (x) {
+      if (hote_(x.url) !== hote_(c.url)) return false;
+      var meme = cleUrl_(x.url) === cleUrl_(c.url);
+      if (!meme) { // autre page du meme site : seulement si son titre reprend celui de la carte
+        var mx = motsTitre_(String(x.title || '').replace(/<[^>]+>/g, ''));
+        var communs = mots.filter(function (m) { return mx.indexOf(m) >= 0; }).length;
+        if (!mots.length || communs / mots.length < 0.6) return false;
+      }
+      var pr = (x.product || {}).price || ((x.product_cluster || [])[0] || {}).price;
+      prix = prixTexte_(pr) || prixDansTexte_([x.description].concat(x.extra_snippets || []).join(' | '));
+      return prix > 0;
+    });
+    journal.push([hote_(c.url), prix]);
+    if (prix > 0) trouves[c.url] = prix;
+  });
+  chrono_('prixBrave', t);
+  console.log('[sosie] PRIXBRAVE ' + rec.id + ' ' + JSON.stringify(journal));
+  return trouves;
+}
 function verifierFin_(id) {
-  var rec = null;
+  var rec = null, avant = loadDb().recherches.filter(function (x) { return x.id === id; })[0], prixB = {};
+  if (avant && !avant.verifie) { try { prixB = prixParBrave_(avant); } catch (e) { prixB = {}; } }
   avecDb_(function (d) {
     d.recherches.forEach(function (x) {
       if (x.id !== id) return;
+      x.resultats.forEach(function (c) {
+        if (prixB[c.url] && !(c.prix > 0)) { c.prix = prixB[c.url]; c.devise = 'EUR'; c.prixExtrait = true; economie_(c, x.produit); }
+      });
       x.resultats.forEach(function (c) { if (c.presse && c.lienVerifie === undefined) { c.lienVerifie = false; c.pageBloquee = true; reprendPresse_(c); } });
       x.verifie = true;
       x.aVerifier = 0;

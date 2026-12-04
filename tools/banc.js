@@ -1103,6 +1103,34 @@ test("photos : reference au logo visible -> autre logo 3 au plus, sans logo 5 au
   assert.deepStrictEqual(res.map(r => r.similarite), [3, 5, 9]);
 });
 
+test("verifierFin : prix des pages bloquees lu dans l'extrait Brave (4 cartes au plus, compte)", () => {
+  const base = routeurBase();
+  let qBrave = [];
+  const w = monde((url, p) => {
+    if (url.indexOf("engine=google_lens") >= 0) return [200, {visual_matches: [
+      {title: "Asos Design jean droit brut", link: "https://www.asos.com/fr/jean/123", source: "ASOS"},
+      {title: "Arket jean droit", link: "https://www.arket.com/fr/p1", source: "Arket"}]}];
+    if (url.indexOf("search.brave.com") >= 0) {
+      qBrave.push(decodeURIComponent(url));
+      if (/site:asos\.com/.test(decodeURIComponent(url))) return [200, {web: {results: [{title: "Asos Design jean droit brut", url: "https://www.asos.com/fr/jean/123?ref=x", description: "Jean droit. 34,99 € Livraison offerte"}]}}];
+      return [200, {web: {results: []}}];
+    }
+    if (url.indexOf("asos.com") >= 0) return [403, ""];
+    return base(url, p);
+  });
+  w.props.BRAVE_API_KEY = "b";
+  const rec = w.ctx.handle({key: "k", fn: "trouver", args: [PRODUIT, null]}).result;
+  const urls = rec.resultats.filter(c => (c.garder || c.presse) && !c.prixVerifie && c.origine !== "shopping" && c.lienVerifie === undefined).map(c => c.url);
+  w.ctx.handle({key: "k", fn: "verifier", args: [rec.id, urls]});
+  const n0 = qBrave.length;
+  const fin = w.ctx.handle({key: "k", fn: "verifierFin", args: [rec.id]}).result;
+  const asos = fin.resultats.find(x => /asos/.test(x.url));
+  assert.strictEqual(asos.prix, 34.99, JSON.stringify(asos));
+  assert.ok(asos.prixExtrait);
+  assert.ok(qBrave.length - n0 >= 1 && qBrave.length - n0 <= 4, "requetes : " + (qBrave.length - n0));
+  assert.ok(qBrave.slice(n0).every(q => /site:/.test(q)));
+});
+
 test("site lent (Zalando Prive) : jamais attendu, ni a la lecture ni a la verification", () => {
   let vus = [];
   const w = monde(url => { vus.push(url); return [200, "<html>ok</html>"]; });
