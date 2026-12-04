@@ -1520,6 +1520,9 @@ function verifierMorceau_(id, urls) {
   verifierPages_(cibles, function () { return true; }, cibles.length);
   marqueOuverture_(aOuvrir, false);
   cibles.forEach(function (c) { if (c.lienVerifie === undefined) c.lienVerifie = false; reprendPresse_(c); economie_(c, rec.produit); });
+  console.log('[sosie] VERIF ' + id + ' ' + JSON.stringify(cibles.map(function (c) {
+    return [hote_(c.url), c.lienVerifie ? 'lu' : c.pageBloquee ? 'bloque' : 'echec', c.prixVerifie ? c.prix : 0];
+  })));
   var parUrl = {};
   cibles.forEach(function (c) { parUrl[c.url] = c; });
   avecDb_(function (d) {
