@@ -355,6 +355,7 @@ var EXEC = 'https://script.google.com/macros/s/AKfycbyjXUAxr4QQlSnfFzsppL2rU_DzT
 function $(id) { return document.getElementById(id); }
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
@@ -659,10 +660,13 @@ function chercherUn(entree, photo, visible, budget, entiere) {
   var o = {jeton: jeton, rayon: PREFS.rayon || '', budget: budget > 0 ? budget : 0, precision: entree.precision || '', rapide: !visible, // 04/12 : pas pour les pièces d'une tenue
     photoDeEntree: !!photo && photo === entree.photo, entiereDeContexte: !!entiere && entiere === entree.contexte};
   var args = [entree, o.photoDeEntree ? null : photo, o.entiereDeContexte ? null : (entiere || null), o];
+  // 04/12 : iPhone peut recharger l'app laissée en arrière-plan : la recherche en cours est notée pour la reprendre
+  if (!visible) lsSet('so-job', JSON.stringify({jeton: jeton, t: Date.now(), url: entree.url || '', texte: entree.texte || '', budget: budget || 0}));
   return appel('analyserTrouver', args, 330000).catch(function (e) {
     if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
     return attendreJeton(jeton, function () { return appel('analyserTrouver', args, 330000); });
   }).then(function (rec) {
+    if (!visible) lsDel('so-job');
     etape(2);
     clearInterval(mesure); clearTimeout(etape1);
     if (rec.id && photo) vignetteLocale(rec.id, photo);
@@ -672,6 +676,7 @@ function chercherUn(entree, photo, visible, budget, entiere) {
     if (budget > 0) { rec.produit.budget = budget; }
     return rec;
   }, function (e) {
+    if (!visible) lsDel('so-job');
     clearInterval(mesure); clearTimeout(etape1);
     DUREES.recherche = Date.now() - t0;
     throw e;
@@ -725,7 +730,10 @@ function attendreJeton(jeton, relancer) {
         if (j && j.id) return appel('recherche', [j.id]).then(function (rec) { $('erreur').hidden = true; ok(rec); });
         if (j && j.rec) { $('erreur').hidden = true; return ok(j.rec); }
         if (j && j.erreur) { $('erreur').hidden = true; return non(new Error(j.erreur)); }
-        if (!j && !relancee && Date.now() - debut > 20000) { // l'envoi n'est jamais arrivé
+        if (!j && !relancer && Date.now() - debut > 30000) {
+          return non(new Error('la recherche n\'est pas arrivée au serveur (app quittée trop tôt). Relance-la.'));
+        }
+        if (!j && relancer && !relancee && Date.now() - debut > 20000) { // l'envoi n'est jamais arrivé
           relancee = true;
           return relancer().then(function (rec) { $('erreur').hidden = true; ok(rec); }, function () { setTimeout(tour, 8000); });
         }
@@ -966,8 +974,9 @@ function reessayerPiece(i) {
 // 04/12 (demande du user) : recherche en deux temps. Les premiers résultats (Lens) s'affichent tout de suite ;
 // la suite (marque, Brave, Vinted, Zalando…) arrive ensuite et remplace la liste, puis la vérification des prix.
 var SUITE_EN_COURS = '';
-function completerSuite(rec) {
+function completerSuite(rec, dejaLancee) {
   SUITE_EN_COURS = rec.id;
+  lsSet('so-suite', JSON.stringify({id: rec.id, t: Date.now()}));
   rendreResultat();
   var d = DEMANDES[rec.id] || {}, fin = Date.now() + 300000;
   var garde = function (v) {
@@ -986,13 +995,14 @@ function completerSuite(rec) {
       return new Promise(function (ok) { setTimeout(ok, 8000); }).then(relire);
     });
   };
-  appel('suite', [rec.id, d.photo || null], 330000).catch(function (e) {
+  (dejaLancee ? relire() : appel('suite', [rec.id, d.photo || null], 330000).catch(function (e) {
     if (!/ne répond pas|pas de réseau/.test(e.message)) throw e;
     return relire();
-  }).then(garde).catch(function () {
+  })).then(garde).catch(function () {
     if (REC && REC.id === rec.id) REC.suite = false; // suite perdue : on garde les premiers résultats
   }).then(function () {
     SUITE_EN_COURS = '';
+    lsDel('so-suite');
     if (REC && REC.id === rec.id) { REC.suite = false; rendreResultat(); verifierPrix(); charger(); }
   });
 }
@@ -1581,6 +1591,40 @@ else {
   charger();
   if (!lsGet('so-intro')) montrerIntro();
 }
+
+// 04/12 (demande du user : la recherche disparaissait au retour dans l'app) : iPhone a rechargé l'app pendant
+// une recherche -> on la reprend (le serveur, lui, a continué) : premiers résultats, puis la suite.
+(function reprendre() {
+  if (!KEY) return;
+  var j = null, s = null;
+  try { j = JSON.parse(lsGet('so-job') || 'null'); s = JSON.parse(lsGet('so-suite') || 'null'); } catch (e) {}
+  if (j && j.jeton && Date.now() - j.t < 600000) {
+    $('entree').value = [j.url, j.texte].filter(Boolean).join(' ');
+    debutRecherche();
+    $('progression').hidden = false;
+    etape(1);
+    attendreJeton(j.jeton, null).then(function (rec) {
+      lsDel('so-job');
+      etape(2);
+      REC = rec;
+      if (j.budget > 0 && rec.produit) rec.produit.budget = j.budget;
+      rendreResultat();
+      allerAuxResultats();
+      verifierPrix();
+      charger();
+    }).catch(function (e) { lsDel('so-job'); montrerErreur('', e); }).then(finRecherche);
+    return;
+  }
+  lsDel('so-job');
+  if (s && s.id && Date.now() - s.t < 600000) {
+    appel('recherche', [s.id]).then(function (rec) {
+      REC = rec;
+      rendreResultat();
+      allerAuxResultats();
+      if (rec.suite) completerSuite(rec, true); else { lsDel('so-suite'); verifierPrix(); }
+    }).catch(function () { lsDel('so-suite'); });
+  } else lsDel('so-suite');
+})();
 
 // Lien reçu du partage iOS (?u=...) : on le met dans le champ et on lance.
 (function () {
